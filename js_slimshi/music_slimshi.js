@@ -377,7 +377,12 @@ export function createMusic() {
     pluckBuffer(62, 'pipa');
     pickNextTheme(true);
     nextWarmAt = 0;
-    timer = setInterval(schedule, 75);
+    const syncSchedule = () => {
+      clearInterval(timer);
+      timer = document.hidden ? null : setInterval(schedule, 75);
+    };
+    document.addEventListener('visibilitychange', syncSchedule);
+    syncSchedule();
     return true;
   }
 
@@ -988,7 +993,7 @@ export function createMusic() {
   }
 
   function schedule() {
-    if (!A || A.state !== 'running') return;
+    if (document.hidden || !A || A.state !== 'running') return;
     const now = A.currentTime;
     const hookOnsetGuard = (M.mood === 'fight' || M.target === 'fight')
       && (fightFrames < 8 || (fightStartedAt >= 0 && (now - fightStartedAt) < 0.5));

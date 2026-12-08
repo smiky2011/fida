@@ -14,7 +14,7 @@ if (typeof SVGElement !== 'undefined') {
     });
   }
 }
-import { createEngine, createInput, bus, clamp, tex } from './core_slimshi.js';
+import { createEngine, createFrameGate, createInput, bus, clamp, tex } from './core_slimshi.js';
 import { createGame } from './game_slimshi.js';
 import { createUI } from './ui_slimshi.js';
 import { profile, save, isDev } from './profile_slimshi.js';
@@ -329,6 +329,9 @@ window.addEventListener('keydown', firstGesture);
 
 const manual = params.has('manual');
 let last = performance.now();
+const canProcessFrame = createFrameGate();
+let worldNeedsDraw = true;
+bus.on('resize', () => { worldNeedsDraw = true; });
 const bootStartAt = performance.now();
 let frames = 0, bootShown = true;
 const BOOT_TITLE_MIN_MS = 180;
@@ -345,6 +348,13 @@ window.addEventListener('resize', syncPerfHints, { passive: true });
 
 function frame(now, fixedDt = null, draw = true) {
   try {
+    if (!manual && fixedDt == null && (document.hidden || !canProcessFrame(now, engine.quality.fpsCap))) return;
+    // A full-screen menu hides the world: keep the last frame instead of redrawing it (game.render
+    // checks this flag). Kitchen and catch reveal draw their own 3D and are never skipped.
+    const worldCovered = fixedDt == null && !bootShown && !(ui.isCurtainOpen && ui.isCurtainOpen())
+      && ui.coversWorld() && game.state !== 'cook' && game.state !== 'reveal';
+    game.skipWorldDraw = worldCovered && !worldNeedsDraw;
+    if (!game.skipWorldDraw) worldNeedsDraw = false;
     const rawDt = (now - last) / 1000;
     const dt = fixedDt != null ? fixedDt : Math.min(0.05, Math.max(0.0005, rawDt));
     last = now;

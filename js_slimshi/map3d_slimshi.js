@@ -11,6 +11,7 @@
 */
 
 import * as THREE from 'three';
+import { createFrameGate, QUALITY } from './core_slimshi.js';
 
 const ASSET_DIR = './assets_slimshi/custom_slimshi/';
 const TEX_ALBEDO = `${ASSET_DIR}map_3d_relief_albedo_slimshi.jpg`;
@@ -1162,6 +1163,7 @@ export function createMap3D({
   spotOpen = () => true,
   lang = 'zh',
   initialId = 'reservoir',
+  getFpsCap = () => QUALITY.medium.fpsCap,
   onPick = () => {}
 } = {}) {
   ensureMap3DStyles();
@@ -2150,6 +2152,7 @@ export function createMap3D({
   let rafId = 0;
   let lastT = performance.now();
   let elapsed = 0;
+  const canProcessFrame = createFrameGate();
 
   function tick(now) {
     if (disposed) return;
@@ -2163,6 +2166,10 @@ export function createMap3D({
       return;
     }
 
+    if (document.hidden || !canProcessFrame(now, getFpsCap())) {
+      rafId = requestAnimationFrame(tick);
+      return;
+    }
     const dt = Math.min(0.05, Math.max(0.001, (now - lastT) * 0.001));
     lastT = now;
     if (!reduceMotion) elapsed += dt;

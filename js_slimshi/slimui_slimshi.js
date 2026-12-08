@@ -476,9 +476,6 @@ function injectSlimStyles() {
 
     #ui .modal {
       z-index: 180;
-      background: rgba(16, 34, 52, .34);
-      backdrop-filter: blur(8px) saturate(1.06);
-      -webkit-backdrop-filter: blur(8px) saturate(1.06);
       animation: slBackdropFade .24s var(--sl-enter) both;
     }
 

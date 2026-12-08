@@ -66,6 +66,10 @@ export function queueIdleScanWarmup(spotId) {
     ? requestIdleCallback.bind(globalThis)
     : (cb) => setTimeout(() => cb({ timeRemaining: () => 12, didTimeout: false }), 240);
   const pump = () => {
+    if (document.hidden) {
+      document.addEventListener('visibilitychange', () => idle(pump), { once: true });
+      return;
+    }
     const name = order.shift();
     if (name) load(name).catch(() => null);
     if (order.length > 0) idle(pump);

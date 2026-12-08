@@ -946,7 +946,7 @@ export function createUI(game, engine) {
         h('button', { class: !use3d ? 'on' : '', onclick: () => { if (use3d) { sfx.click(); profile.settings.mapStyle = '2d'; save(); buildArt(); } } }, zh ? '水墨海图' : 'Ink Chart'));
       try {
         art = use3d
-          ? createMap3D({ SPOTS, spotOpen, lang: profile.settings.lang, initialId: sel.id, onPick: (id) => { sel = SPOTS.find((s) => s.id === id) || sel; renderSide(); markSel(); sfx.click(); } })
+          ? createMap3D({ SPOTS, spotOpen, lang: profile.settings.lang, initialId: sel.id, getFpsCap: () => engine.quality.fpsCap, onPick: (id) => { sel = SPOTS.find((s) => s.id === id) || sel; renderSide(); markSel(); sfx.click(); } })
           : createMapArt({ SPOTS, spotOpen, lang: profile.settings.lang, onPick: (id) => { sel = SPOTS.find((s) => s.id === id) || sel; renderSide(); markSel(); sfx.click(); } });
       } catch (_) {
         art = createMapArt({ SPOTS, spotOpen, lang: profile.settings.lang, onPick: (id) => { sel = SPOTS.find((s) => s.id === id) || sel; renderSide(); markSel(); sfx.click(); } });
@@ -3015,6 +3015,8 @@ export function createUI(game, engine) {
       wardCleanup = wrapClose;
     }, { wide: true, onClose: () => { if (typeof wardCleanup === 'function') wardCleanup(); } });
   };
+  ui.coversWorld = () => ui.screen?.matches('#map, .id-screen')
+    || !!root.querySelector(':scope > .modal');
   /* Unified 2-Tab Gear & Tackle Hub ("渔具中心": [🎒 我的渔具 | 🏪 渔具商店] × 7 categories).
      Every gear entry point across HUD, rod break-offs, top-ups & tutorials routes here! */
   ui.armory = (tabOrOpts = 'mine', cat = 'all') => {

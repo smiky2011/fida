@@ -13,17 +13,17 @@ const RESOURCE_EXT_RE = /\.(?:js|mjs|css|woff2?|ttf|otf|png|jpe?g|webp|avif|svg|
 
 const LEVEL_META = {
   low: {
-    icon: '⚡',
+    icon: '🍃',
     badgeZh: '✨ 按网速与设备推荐',
     badgeEn: '✨ Recommended for your network & device',
-    titleZh: '极速高帧',
-    titleEn: 'Speed Frame',
-    labelZh: '⚡ 极速高帧',
-    labelEn: '⚡ Speed Frame',
-    descZh: '省流秒进',
-    descEn: 'Save data, jump in fast',
-    summaryZh: '极速高帧 · 省流秒开',
-    summaryEn: 'Speed Frame · Save data, load fast',
+    titleZh: '轻盈省电',
+    titleEn: 'Eco Light',
+    labelZh: '🍃 轻盈省电',
+    labelEn: '🍃 Eco Light',
+    descZh: '30 帧 · 更凉更省电',
+    descEn: '30 fps · cooler, longer battery',
+    summaryZh: '轻盈省电 · 30 帧',
+    summaryEn: 'Eco Light · 30 fps',
     accent: 'low'
   },
   medium: {
@@ -34,10 +34,10 @@ const LEVEL_META = {
     titleEn: 'Balanced Smooth',
     labelZh: '⚖️ 均衡丝滑',
     labelEn: '⚖️ Balanced Smooth',
-    descZh: '60 帧畅玩',
-    descEn: 'Stable 60 fps play',
-    summaryZh: '均衡丝滑 · 60 帧畅玩',
-    summaryEn: 'Balanced Smooth · Stable 60 fps',
+    descZh: '最高 60 帧',
+    descEn: 'Up to 60 fps',
+    summaryZh: '均衡丝滑 · 最高 60 帧',
+    summaryEn: 'Balanced Smooth · Up to 60 fps',
     accent: 'medium'
   },
   high: {
@@ -85,7 +85,7 @@ const LANG = {
     actionsTitle: '一键切换',
     noteTitle: '推荐理由',
     noteSuffix: '你也可以随时手动锁定自己更喜欢的一档。',
-    promptTitle: '当前设备负载较高，是否一键切换至【⚡ 极速高帧】获得丝滑手感？',
+    promptTitle: '当前设备负载较高，是否切换至【🍃 轻盈省电】以降低功耗？',
     promptApply: '立即切换',
     promptKeep: '保持高画质',
     promptFoot: '本局仅提醒一次，不再打扰。',
@@ -100,10 +100,10 @@ const LANG = {
     lowMem: '内存偏紧的小屏设备',
     balancedLaptop: '主流笔记本 / M 系轻薄本级别',
     flagshipPhone: '旗舰手机 / 高能平板级别',
-    reasonLowSlow: '检测到当前网络偏慢，推荐开启极速高帧：免载重型贴图秒进钓场，稳享丝滑高帧率。',
-    reasonLowWeak: '检测到当前设备图形余量偏紧，推荐开启极速高帧：减少高负载特效与重贴图，更稳更省电。',
-    reasonLowMixed: '检测到网络与设备至少有一项偏紧，推荐先用极速高帧保住流畅手感。',
-    reasonMedium: '当前环境适合均衡丝滑：兼顾细腻鱼鳞光影与稳定 60 帧流畅手感。',
+    reasonLowSlow: '当前网络偏慢。推荐使用轻盈省电，跳过体积较大的可选贴图，加快进场。',
+    reasonLowWeak: '当前设备图形余量偏紧。推荐使用轻盈省电，减少高负载特效，并将帧率限制在 30 帧以降低功耗。',
+    reasonLowMixed: '当前网络或设备余量有限。推荐使用轻盈省电，减轻加载和渲染负担。',
+    reasonMedium: '当前环境适合均衡丝滑，在保留鱼鳞光影细节的同时支持最高 60 帧。',
     reasonHigh: '检测到强劲显卡与高速网络，推荐开启全套水面实景倒影、微距碳布法线与湿润清漆光影。',
     appliedAuto: '已按智能推荐自动应用',
     appliedManual: '已切换并锁定',
@@ -137,7 +137,7 @@ const LANG = {
     actionsTitle: 'Switch Instantly',
     noteTitle: 'Why this tier',
     noteSuffix: 'You can still lock any tier manually at any time.',
-    promptTitle: 'This device is under a heavier load right now. Switch to [⚡ Speed Frame] for smoother play?',
+    promptTitle: 'This device is under a heavier load right now. Switch to [🍃 Eco Light] to reduce power use?',
     promptApply: 'Switch now',
     promptKeep: 'Keep fidelity',
     promptFoot: 'Shown at most once per round.',
@@ -152,10 +152,10 @@ const LANG = {
     lowMem: 'Low-memory touch device',
     balancedLaptop: 'Mainstream laptop / M-series Air class',
     flagshipPhone: 'Flagship phone / high-end tablet class',
-    reasonLowSlow: 'The current network looks slow, so Speed Frame is recommended: skip the heavy optional maps, jump into the water fast, and keep the motion smooth.',
-    reasonLowWeak: 'Graphics headroom looks tight, so Speed Frame is recommended: fewer heavy effects and lighter maps for steadier high frame rate.',
-    reasonLowMixed: 'At least one of network or hardware looks tight right now, so Speed Frame is the safer smooth choice.',
-    reasonMedium: 'Balanced Smooth fits this setup well: enough detail on scales and lighting while keeping a stable 60 fps feel.',
+    reasonLowSlow: 'The network looks slow. Eco Light skips larger optional textures to load the fishing spot faster.',
+    reasonLowWeak: 'Graphics headroom looks limited. Eco Light uses lighter effects and caps play at 30 fps to save power.',
+    reasonLowMixed: 'The network or device has limited headroom. Eco Light reduces loading and rendering work.',
+    reasonMedium: 'Balanced Smooth keeps detail on scales and lighting and supports up to 60 fps.',
     reasonHigh: 'A strong GPU and fast network are both detected, so Gallery Fidelity is recommended for the full reflections, material detail, and polished lighting.',
     appliedAuto: 'Applied from Smart Auto',
     appliedManual: 'Switched and locked',
@@ -646,7 +646,14 @@ function bindCard(root, state) {
 
 function renderInto(root, state, context) {
   if (!root) return;
-  root.innerHTML = buildCardHtml(state, context);
+  // The #ui MutationObserver calls this after every DOM change, including the one this
+  // function makes. Rebuilding identical markup would trigger it again, re-creating the
+  // buttons every frame: a press and its release then land on different nodes and the
+  // tier buttons never register a click. Only touch the DOM when the card actually changes.
+  const html = buildCardHtml(state, context);
+  if (root.__qaHtml === html && root.firstElementChild) return;
+  root.__qaHtml = html;
+  root.innerHTML = html;
   bindCard(root, state);
 }
 

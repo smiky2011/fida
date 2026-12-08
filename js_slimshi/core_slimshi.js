@@ -128,6 +128,30 @@ export const QUALITY = {
   high:   { name: 'high',   pixelRatio: 1.25, swiftPixelRatio: 1.0,  msaa: 4, shadows: 2048, reflect: 0.45, bloom: true,  grass: 1.0,  pip: 352, shadowSoft: true,  ao: 0.40, transmission: false, fastPath: false, fpsCap: 60 }
 };
 
+export function createFrameGate() {
+  // Accept a frame that arrives up to 2 ms early (vsync timestamps jitter). An early frame
+  // re-anchors the cadence on its own timestamp, so a panel that refreshes slightly faster
+  // than the cap (60.1 Hz) never accumulates drift and drops frames. A late frame carries the
+  // fractional error forward, so 75/90/144 Hz panels still average the cap, without trying to
+  // catch up after a long stall.
+  const toleranceMs = 2;
+  let deadline = null, fpsCap = 0;
+  return (now, cap) => {
+    if (cap !== fpsCap) {
+      fpsCap = cap;
+      deadline = null;
+    }
+    if (deadline != null && now + toleranceMs < deadline) return false;
+    const interval = 1000 / fpsCap;
+    if (deadline == null || now < deadline) deadline = now + interval;
+    else {
+      const next = deadline + interval;
+      deadline = next > now + toleranceMs ? next : now + interval;
+    }
+    return true;
+  };
+}
+
 const LOW_END_RENDERER_RE = /SwiftShader|llvmpipe|Software|Basic Render|GDI Generic|Intel\(R\) HD Graphics|Intel\(R\) UHD Graphics 6|Mali-G5|Adreno \(TM\) [345]/i;
 const SOFTWARE_RENDERER_RE = /SwiftShader|llvmpipe|Software|Basic Render|GDI Generic/i;
 const STRONG_RENDERER_RE = /Apple M[1-9]\s+(?:Pro|Max|Ultra)|Apple M[2-9]\b|\bRTX\b|Radeon\s+(?:RX|Pro)|RX\s*\d|Intel\(R\)\s+Arc|\bArc\s+[AB]\d|Discrete/i;
@@ -541,17 +565,6 @@ function runCull(camPos) {
 }
 
 /* ---------- renderer ---------- */
-
-export function createFrameGate() {
-  let lastT = 0;
-  return function gate(now, fpsCap) {
-    if (!fpsCap || fpsCap >= 120) return true;
-    const minInterval = Math.max(0, 1000 / fpsCap - 2.0);
-    if (now - lastT < minInterval) return false;
-    lastT = now;
-    return true;
-  };
-}
 
 function getResolveReadFramebuffer(renderer, target) {
   const props = renderer.properties.get(target);

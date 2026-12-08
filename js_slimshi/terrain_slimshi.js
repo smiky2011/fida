@@ -488,7 +488,7 @@ export function bakeImpostor(template, { leafMap, leafColor = 0xffffff, barkMap 
   // the leaf picture must be in before it can be photographed
   const ok = () => leafMap && leafMap.image && leafMap.image.width && (!barkMap || (barkMap.image && barkMap.image.width));
   if (ok()) draw();
-  else { const t = setInterval(() => { if (ok()) { clearInterval(t); draw(); } }, 100); }
+  else { const t = setInterval(() => { if (!document.hidden && ok()) { clearInterval(t); draw(); } }, 100); }
   return res;
 }
 

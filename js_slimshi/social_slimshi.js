@@ -2630,6 +2630,7 @@ export function createSocial(game, ui, engine) {
      run into it (a narrow window) it moves under the swim's chips instead. On a phone the CSS
      places it. Re-measured on resize and now and then, since the ledger's width follows the coins. */
   function placeChip() {
+    if (document.hidden) return;
     const st = chip.style;
     st.left = st.right = st.top = '';
     if (innerWidth <= 860) return;
@@ -2784,7 +2785,7 @@ export function createSocial(game, ui, engine) {
 
   // a kept fish goes into the pond on the server (the catch slip itself is not changed)
   async function syncKept() {
-    if (!reporting()) return;
+    if (document.hidden || !reporting()) return;
     for (const c of profile.aquarium) {
       if (c.kind !== 'fish' || !c.serverCatch || c.pondId || c._keeping) continue;
       c._keeping = true;

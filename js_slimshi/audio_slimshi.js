@@ -133,7 +133,7 @@ function isHookOrFightActive() {
    Never blocks rAF during an active hook/fight or while off-thread worker synthesis is pending:
    returns seamless pink/velvet `noise()` for looping beds or `null` for one-shot accents. */
 function T(name, make = TEXTURES[name]) {
-  if (!ctx || !make) return null;
+  if (!ctx || !make || document.hidden) return null;
   if (tex[name]) return tex[name];
   if (texWorker) {
     if (!texWorkerRequested.has(name)) {
@@ -241,10 +241,15 @@ function room() {
 }
 
 export function initAudio() {
+  if (document.hidden) return;
   if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return;
   ctx = new AC();
+  document.addEventListener('visibilitychange', () => {
+    const change = document.hidden ? ctx.suspend() : ctx.resume();
+    change.catch(() => {});
+  });
   master = ctx.createGain();
   master.gain.setValueAtTime(0, ctx.currentTime);
   master.gain.linearRampToValueAtTime(enabled ? finClamp(volume, 0, 1.5, 0.7) : 0, ctx.currentTime + 0.05);
@@ -298,19 +303,43 @@ export function initAudio() {
   try { w = new Worker(new URL('./audiotexworker_slimshi.js', import.meta.url), { type: 'module' }); } catch (_) { w = null; }
   if (w) {
     texWorker = w;
+    let cursor = 0, warming = null;
+    const warm = () => {
+      if (document.hidden || warming || texWorker !== w) return;
+      while (cursor < order.length && texWorkerRequested.has(order[cursor])) cursor++;
+      if (cursor >= order.length) {
+        document.removeEventListener('visibilitychange', warm);
+        return;
+      }
+      warming = order[cursor++];
+      texWorkerRequested.add(warming);
+      w.postMessage({ name: warming, sr: ctx.sampleRate });
+    };
+    document.addEventListener('visibilitychange', warm);
     w.onmessage = (e) => {
       const { name, sr, x } = e.data;
-      if (tex[name] || !ctx || sr !== ctx.sampleRate) return;
-      const b = ctx.createBuffer(1, x.length, sr); b.getChannelData(0).set(x); tex[name] = b;
+      if (!tex[name] && sr === ctx.sampleRate) {
+        const b = ctx.createBuffer(1, x.length, sr);
+        b.getChannelData(0).set(x);
+        tex[name] = b;
+      }
+      if (name === warming) {
+        warming = null;
+        warm();
+      }
     };
-    w.onerror = () => { texWorker = null; };
-    for (const n of order) {
-      texWorkerRequested.add(n);
-      w.postMessage({ name: n, sr: ctx.sampleRate });
-    }
+    w.onerror = () => {
+      texWorker = null;
+      document.removeEventListener('visibilitychange', warm);
+    };
+    warm();
   } else {
     let i = 0;
     const warm = () => {
+      if (document.hidden) {
+        document.addEventListener('visibilitychange', warm, { once: true });
+        return;
+      }
       if (isHookOrFightActive()) { setTimeout(warm, 180); return; }
       while (i < order.length && tex[order[i]]) i++;
       if (i >= order.length) return;
@@ -486,7 +515,7 @@ function loopNoise(name, { type = 'bandpass', freq = 600, q = 0.7, gain = 0.1, l
 function scheduler(name, every, fn) {
   const tick = () => {
     if (!loops[name]) return;
-    fn();
+    if (!document.hidden) fn();
     loops[name].timer = setTimeout(tick, Math.max(0.2, fin(every(), 4)) * 1000);
   };
   loops[name] = { stop() { clearTimeout(loops[name] && loops[name].timer); } };
@@ -802,7 +831,10 @@ export function setBaitBucket(on, pan = 0.35) {
     const g = ctx.createGain(); g.gain.value = 0; safeTarget(g.gain, 0.01, ctx.currentTime, 0.4);
     src.connect(g); g.connect(p); p.connect(duck); src.start();
     let timer = 0;
-    const turn = () => { sfx.bucketSplash(0.4, pVal); timer = setTimeout(turn, rand(7, 18) * 1000); };
+    const turn = () => {
+      if (!document.hidden) sfx.bucketSplash(0.4, pVal);
+      timer = setTimeout(turn, rand(7, 18) * 1000);
+    };
     timer = setTimeout(turn, rand(4, 10) * 1000);
     bucketL = {
       src, g, p,
