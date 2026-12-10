@@ -97,40 +97,58 @@ const SHARED_TERRAIN_LINEAR = new Set([
   'mud_normal_slimshi.jpg', 'mud_rough_slimshi.jpg', 'rock_normal_slimshi.jpg', 'sand_normal_slimshi.jpg',
   'snow_normal_slimshi.jpg', 'water_normal_slimshi.jpg', 'wood_normal_slimshi.jpg', 'wood_rough_slimshi.jpg'
 ]);
-let terrainTexCursor = 0;
-let terrainTexTimer = 0;
+const GROUND_TEXTURES = [
+  'grass_albedo_slimshi.jpg', 'grass_normal_slimshi.jpg', 'mud_albedo_slimshi.jpg', 'mud_normal_slimshi.jpg',
+  'rock_albedo_slimshi.jpg', 'rock_normal_slimshi.jpg', 'lakebed_albedo_slimshi.jpg', 'lakebed_normal_slimshi.jpg'
+];
+const WATER_TEXTURES = ['foam_slimshi.jpg', 'water_normal_slimshi.jpg'];
+const BARK_TEXTURES = ['bark_albedo_slimshi.jpg', 'bark_normal_slimshi.jpg'];
+const CONCRETE_TEXTURES = ['concrete_albedo_slimshi.jpg', 'concrete_normal_slimshi.jpg'];
+const STATION_WOOD_TEXTURES = ['wood_albedo_slimshi.jpg', 'wood_normal_slimshi.jpg', 'wood_rough_slimshi.jpg'];
+const OPEN_WATER_TEXTURES = [...GROUND_TEXTURES, ...WATER_TEXTURES, ...STATION_WOOD_TEXTURES];
+
+// Cloud noise and caustics already load through createSky and nature's shared uniforms.
+// Seasonal ground frost is shader-driven. Only buildIce uses the snow/ice images.
+const SPOT_TERRAIN_TEXTURES = new Map(Object.entries({
+  reservoir: [...OPEN_WATER_TEXTURES, ...BARK_TEXTURES, 'grass_card_slimshi.png', 'leaves_card_slimshi.png',
+    'pine_card_slimshi.png', 'lotus_leaf_slimshi.png'],
+  ditch: [...OPEN_WATER_TEXTURES, ...BARK_TEXTURES, ...CONCRETE_TEXTURES, 'leaves_card_slimshi.png', 'lotus_leaf_slimshi.png'],
+  villa: [...OPEN_WATER_TEXTURES, ...BARK_TEXTURES, ...CONCRETE_TEXTURES, 'leaves_card_slimshi.png',
+    'leaves_autumn_card_slimshi.png', 'pine_card_slimshi.png', 'lotus_leaf_slimshi.png'],
+  surge: [...OPEN_WATER_TEXTURES, ...BARK_TEXTURES, 'leaves_card_slimshi.png', 'pine_card_slimshi.png', 'lotus_leaf_slimshi.png'],
+  harbor: [...OPEN_WATER_TEXTURES, 'bark_albedo_slimshi.jpg', 'pine_card_slimshi.png'],
+  stream: [...OPEN_WATER_TEXTURES, ...BARK_TEXTURES, 'leaves_autumn_card_slimshi.png', 'pine_card_slimshi.png'],
+  ice: [...BARK_TEXTURES, ...STATION_WOOD_TEXTURES, 'lakebed_albedo_slimshi.jpg', 'rock_albedo_slimshi.jpg',
+    'pine_card_slimshi.png', 'ice_albedo_slimshi.jpg', 'ice_normal_slimshi.jpg',
+    'snow_albedo_slimshi.jpg', 'snow_normal_slimshi.jpg'],
+  coast: [...OPEN_WATER_TEXTURES, ...BARK_TEXTURES, 'pine_card_slimshi.png'],
+  neighbor: [...GROUND_TEXTURES, ...WATER_TEXTURES, ...BARK_TEXTURES, ...CONCRETE_TEXTURES,
+    'wood_albedo_slimshi.jpg', 'leaves_card_slimshi.png', 'pine_card_slimshi.png', 'lotus_leaf_slimshi.png']
+}));
+
+const pendingTerrainTextures = new Set(SHARED_TERRAIN_TEXTURES);
+let terrainTexNextAt = 0;
 function requestOneTerrainTex(name) {
+  if (!pendingTerrainTextures.delete(name)) return;
   tex(name, { srgb: !SHARED_TERRAIN_LINEAR.has(name) });
 }
-function ensureSharedTerrainTextures() {
-  if (terrainTexTimer) {
-    clearTimeout(terrainTexTimer);
-    terrainTexTimer = 0;
-  }
-  while (terrainTexCursor < SHARED_TERRAIN_TEXTURES.length) {
-    requestOneTerrainTex(SHARED_TERRAIN_TEXTURES[terrainTexCursor++]);
+function ensureSharedTerrainTextures(spotId) {
+  terrainTexNextAt = performance.now() + 250;
+  for (const name of SPOT_TERRAIN_TEXTURES.get(spotId) || SHARED_TERRAIN_TEXTURES) {
+    requestOneTerrainTex(name);
   }
 }
-function warmSharedTerrainTextures({ delayMs = 250, batchSize = 4, stepMs = 60 } = {}) {
-  if (terrainTexCursor >= SHARED_TERRAIN_TEXTURES.length || terrainTexTimer) return;
-  const pump = () => {
-    terrainTexTimer = 0;
-    const end = Math.min(SHARED_TERRAIN_TEXTURES.length, terrainTexCursor + batchSize);
-    while (terrainTexCursor < end) {
-      requestOneTerrainTex(SHARED_TERRAIN_TEXTURES[terrainTexCursor++]);
-    }
-    if (terrainTexCursor < SHARED_TERRAIN_TEXTURES.length) {
-      terrainTexTimer = setTimeout(pump, stepMs);
-    }
-  };
-  terrainTexTimer = setTimeout(pump, delayMs);
+function warmSharedTerrainTextures(now) {
+  if (now < terrainTexNextAt || !pendingTerrainTextures.size) return;
+  requestOneTerrainTex(pendingTerrainTextures.values().next().value);
+  terrainTexNextAt = now + 150;
 }
 // only pull the launch swim's scans up front when ?go=1 is set; the rest stream in behind the curtain or on idle.
 if (params.has('go')) preloadScansForSpot(initialSpot).catch(() => null);
 const input = createInput(canvas);
 markBootPhase('input-ready');
 const game = createGame(engine, input);
-game.onBeforeSpotLoad = () => ensureSharedTerrainTextures();
+game.onBeforeSpotLoad = ensureSharedTerrainTextures;
 markBootPhase('game-ready');
 const ui = createUI(game, engine);
 markBootPhase('ui-ready');
@@ -402,6 +420,14 @@ function frame(now, fixedDt = null, draw = true) {
     engine.sample(workMs);
     frames++;
 
+    // Let the curtain settle, then space out requests on frames with spare budget.
+    if (warmGate) {
+      terrainTexNextAt = now + 250;
+    } else if (game.state === 'play' && fixedDt == null && draw && !document.hidden
+        && !activeAction && !assetWork && rawDt < 0.030 && workMs < 24) {
+      warmSharedTerrainTextures(now);
+    }
+
     // Measure real scene frames after shader warmup or while warmup is waiting on I/O.
     // A short clean window fits under the curtain without extending the load.
     const warmupStatus = game.warmup?.status;
@@ -440,7 +466,6 @@ function frame(now, fixedDt = null, draw = true) {
           ui.go(initialSpot, initialMode, { reuseLoaded: !!game.spot });
         } else {
           ui.title();
-          warmSharedTerrainTextures({ delayMs: 250, batchSize: 4, stepMs: 60 });
         }
       }
     }
