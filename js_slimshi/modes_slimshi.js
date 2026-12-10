@@ -22,6 +22,7 @@ import { disposeTree } from './props_slimshi.js';
 import { createHookPhysics } from './hookphys_slimshi.js';
 import { spotHydrology, pressureNow } from './conditions_slimshi.js';
 import { enforceCameraSafeShell, obstacleRodLift } from './contact_slimshi.js';
+import { castAim, aimSpread, scatterInto } from './castaim_slimshi.js';
 
 /* Register localized feedback strings for leader abrasion, cover head-turn, dragonfly float perch, and raid net states */
 for (const [lang, add] of Object.entries({
@@ -2084,6 +2085,12 @@ export function createTai(game) {
   const rest = poleRest();
   scene.add(rod.group, line.mesh, leader.mesh, float.group, bait, shot, bait2, swivel, link1.mesh, link2.mesh, rest.group);
   R.parts = [rod.group, line.mesh, leader.mesh, float.group, bait, shot, bait2, swivel, link1.mesh, link2.mesh, rest.group];
+  /* 指哪抛哪: shared landing reticle (built once; compiled by warmup via R.parts) + scratch */
+  const AIM = castAim(game);
+  R.parts.push(AIM.group);
+  const taiTip = new THREE.Vector3(), taiDir = new THREE.Vector3(), taiTo = new THREE.Vector3(), taiHit = new THREE.Vector3();
+  // starts in the classic swing-power × W/S model; the first real mouse movement hands aim to the cursor
+  R.taiAimD = 0; R.taiAimYaw = 0; R.taiAimHD = 0; R.taiKeyAim = true; R.taiCursor = false;
   function mountTaiLiveBait() {
     const liveId = liveBaitFor('tai');
     if (!liveId || !SPECIES[liveId]) return null;
@@ -2358,20 +2365,33 @@ export function createTai(game) {
   /* The swing: the pole comes down from upright and the rig flies on an arc to the
      point the line can reach. Releasing late (pole all the way up) gives the full
      length; early releases land a little short. */
-  R.cast = () => {
-    R.state = 'casting'; R.castT = 0;
-    const power = clamp((R.liftT - 0.12) / 0.8, 0, 1);
-    const dir = yawDir(R.yaw, 0, new THREE.Vector3());
-    const bb = butt().clone();
-    const tipEnd = bb.clone().addScaledVector(yawDir(R.yaw, -0.06, V[6]), poleLen * 0.985);
+  /* How far past the pole tip the rig is laid along `dir`: the line in the air over the water
+     at the drop, scaled by `k`. Shared by the cast and the landing reticle so both agree. */
+  function taiReach(tipEnd, dir, k) {
     let dLand = 3;
     for (let i = 0; i < 3; i++) {
       const px = tipEnd.x + dir.x * dLand, pz = tipEnd.z + dir.z * dLand;
       const dep = clamp(rawDepthAt(px, pz) || 1.1, 0.6, 4.5);
       const air = lineLen - dep - FLOAT.foot - 0.25;
       const hy = tipEnd.y - water.heightAt(px, pz, game.time);
-      dLand = Math.sqrt(Math.max(0.6, air * air - hy * hy)) * (0.65 + 0.35 * power) * (R.castDistMul || 1.0);
+      dLand = Math.sqrt(Math.max(0.6, air * air - hy * hy)) * k;
     }
+    return dLand;
+  }
+  /* a snatched swing (pole barely up) falls a little short of the aimed drop */
+  const taiAimPowerK = (power) => lerp(0.88, 1, clamp(power / 0.55, 0, 1));
+
+  R.cast = () => {
+    R.state = 'casting'; R.castT = 0;
+    const power = clamp((R.liftT - 0.12) / 0.8, 0, 1);
+    const dir = yawDir(R.yaw, 0, new THREE.Vector3());
+    const bb = butt().clone();
+    const tipEnd = bb.clone().addScaledVector(yawDir(R.yaw, -0.06, V[6]), poleLen * 0.985);
+    // 指哪抛哪: with the cursor on the water its (reach-clamped) point is the drop; keyboard
+    // play keeps the swing-power × W/S reach of old
+    const dLand = R.taiAimD > 0
+      ? R.taiAimD * taiAimPowerK(power)
+      : taiReach(tipEnd, dir, (0.65 + 0.35 * power) * (R.castDistMul || 1.0));
     R.castFrom = R.rigPos.clone();
     R.castTo = new THREE.Vector3(tipEnd.x + dir.x * dLand, 0, tipEnd.z + dir.z * dLand);
     // Smoothly pull full-power casts inside fishZone / clampInWater (e.g. 0.35 m before far canal wall)
@@ -2635,8 +2655,29 @@ export function createTai(game) {
 
     const b = butt();
     const gazeYaw = game.camYaw + (game.lookYaw || 0);
+    if (R.state !== 'ready') { AIM.hide(); R.taiCursor = false; }
+    else {
+      /* 指哪抛哪: the cursor's water point aims both the swing's yaw and the drop distance.
+         W/S hands reach back to the keyboard until the mouse moves again. */
+      const pDirK = (game.input && game.input.pitchAdjustDir) || 0;
+      if (pDirK !== 0 || (game.input && game.input.touch)) R.taiKeyAim = true;   // keyboard / touch: classic model
+      else if (Math.abs(inp.dx || 0) + Math.abs(inp.dy || 0) > 0.5) R.taiKeyAim = false;
+      const lookingAround = Math.abs(game.lookYaw || 0) > 0.48 || (game.lookPitch || 0) < -0.26;
+      R.taiCursor = false;
+      if (!R.taiKeyAim && !game.photo && (!lookingAround || inp.down)) {
+        const hit = AIM.waterHit(inp.nx, inp.ny, taiHit);
+        let dx = AIM.rayDirX, dz = AIM.rayDirZ, hd = 1e9;
+        if (hit) { dx = hit.x - b.x; dz = hit.z - b.z; hd = Math.hypot(dx, dz); }
+        if (hd > 0.5) {
+          const cy = Math.atan2(-dx, -dz);
+          R.taiAimYaw = gazeYaw + clamp(Math.atan2(Math.sin(cy - gazeYaw), Math.cos(cy - gazeYaw)), -0.62, 0.62);
+          R.taiAimHD = hd;
+          R.taiCursor = true;
+        }
+      }
+    }
     const yawT = R.state === 'ready'
-      ? gazeYaw + clamp(inp.nx * 0.42, -0.42, 0.42)
+      ? (R.taiCursor ? R.taiAimYaw : gazeYaw + clamp(inp.nx * 0.42, -0.42, 0.42))
       : game.camYaw + clamp(inp.nx * 0.45, -0.45, 0.45);
     // aim with gaze & mouse while ready; hold the pole steadier while waiting
     if (R.state === 'ready') R.yaw = damp(R.yaw, yawT, 8.5, dt);
@@ -2658,6 +2699,31 @@ export function createTai(game) {
       R.liftT = damp(R.liftT, inp.down ? 1 : 0, 6, dt);
       const idlePitch = clamp(0.18 + (game.lookPitch || 0) * 0.72 + (inp.ny || 0) * 0.14, -0.58, 0.48);
       pitchT = lerp(idlePitch, 1.2, R.liftT);
+      {
+        // landing preview along the current swing yaw, with the same reach model as R.cast
+        const fdir = yawDir(R.yaw, 0, taiDir);
+        taiTip.copy(b).addScaledVector(yawDir(R.yaw, -0.06, V[6]), poleLen * 0.985);
+        const full = taiReach(taiTip, fdir, 1.0);
+        const minD = Math.max(0.6, full * 0.65 * 0.55), maxD = full * 1.12;
+        const powerNow = clamp((R.liftT - 0.12) / 0.8, 0, 1);
+        let dPred, spreadR, kind = 'ok';
+        if (R.taiCursor) {
+          const rawD = R.taiAimHD - Math.hypot(taiTip.x - b.x, taiTip.z - b.z);
+          R.taiAimD = clamp(rawD, minD, maxD);
+          if (rawD > maxD + 0.05) kind = 'max';
+          const kP = clamp(powerNow / 0.55, 0, 1);
+          dPred = R.taiAimD;
+          spreadR = 0.14 + R.taiAimD * 0.12 * (1 - kP);
+          if (kP >= 1 && kind === 'ok') kind = 'tight';
+        } else {
+          R.taiAimD = 0;
+          dPred = taiReach(taiTip, fdir, (0.65 + 0.35 * powerNow) * (R.castDistMul || 1.0));
+          spreadR = 0.14 + dPred * 0.05 * (1 - powerNow);
+        }
+        taiTo.set(taiTip.x + fdir.x * dPred, 0, taiTip.z + fdir.z * dPred);
+        constrainCastPoint(spot, water, game.time, b, taiTo, 0.35);
+        AIM.show(taiTo, spreadR, kind, R.liftT > 0.15 ? rod.tipPos : null, 1.6);
+      }
       R.hangL = 0.68;
       R.pumpVisK = damp(R.pumpVisK || 0, 0, 8, dt);
       R.camBias = null;
@@ -3314,6 +3380,11 @@ export function createLureMode(game) {
   R.pitch = 0.4; R.yaw = 0; R.charge = 0;
   R.lurePos = new THREE.Vector3(); R.lureVel = new THREE.Vector3();
   R.aim = new THREE.Vector3();
+  /* 指哪抛哪: the shared landing reticle (built once, compiled by warmup via R.parts) */
+  const AIM = castAim(game);
+  R.parts.push(AIM.group);
+  R.castAim = AIM;
+  R.aimDist = 0; R.aimWantD = 0; R.aimKind = 'ok'; R.aimSpreadR = 1; R.castQueued = false;
   R.lineOut = 1;
   R.followers = [];
   R.tension = 0;
@@ -3459,6 +3530,7 @@ export function createLureMode(game) {
     R._fwRef = null; R._breachId = 0; R._lureBreachId = 0; R._lureReentryId = 0;
     R.state = 'ready'; R.charge = 0; R.lineOut = 0.62; R.obsLift = 0; R.hydroDragMul = 1; R.wobEff = 0;
     R.bailK = 0; R.bailT = 0; R.bailHand = false; R.thumbK = 0; R.fromLetOut = false; R.bailOpen = false;
+    R.castQueued = false;
     R.followers.forEach((f) => { releaseHookedFish(game, f.model); });
     R.followers = [];
     if (R.pendingModel) { releaseHookedFish(game, R.pendingModel); R.pendingModel = null; }
@@ -3514,7 +3586,7 @@ export function createLureMode(game) {
 
   R.update = (dt, inp) => {
     R.t += dt;
-    if (R.state !== 'ready') { R.bailHand = false; R.bailT = 0; }
+    if (R.state !== 'ready') { R.bailHand = false; R.bailT = 0; R.castQueued = false; AIM.hide(); }
     if (R.rod) R.rod.tremble = 0;
     if (R.line) R.line.vib = 0;
     // Track direct Right-Click (`game.input.rightPressed`) alongside `inp.rightPressed` so twitching
@@ -3572,18 +3644,34 @@ export function createLureMode(game) {
     if (R.state === 'ready') {
       const gazeYaw = game.camYaw + (game.lookYaw || 0);
       const lookingAround = Math.abs(game.lookYaw || 0) > 0.48 || (game.lookPitch || 0) < -0.26;
-      const hit = game.waterHit(inp.nx, inp.ny);
-      if (hit && (!lookingAround || inp.down)) {
-        const dir = V[1].subVectors(hit, cam.position); dir.y = 0;
-        const dist = clamp(dir.length(), 5, Math.min(spot.cast.maxDist ? spot.cast.maxDist * (RS.length / TK.rod.length) : 99, castMax));
-        dir.normalize();
-        R.aim.copy(cam.position).addScaledVector(dir, dist); R.aim.y = 0;
+      const maxR = Math.min(spot.cast.maxDist ? spot.cast.maxDist * (RS.length / TK.rod.length) : 99, castMax);
+      const minR = Math.min(5, maxR);
+      // zero-GC cursor raycast (game.waterHit allocates a Vector3 per call)
+      const hit = AIM.waterHit(inp.nx, inp.ny);
+      let aimKind = 'ok';
+      if (!lookingAround || inp.down) {
+        /* 指哪抛哪: the cursor's water point IS the landing spot, clamped to the rod's reach.
+           Past maxRange (or above the horizon) it locks onto the boundary along the cursor ray. */
+        let dx, dz, rawD;
+        if (hit) { dx = hit.x - cam.position.x; dz = hit.z - cam.position.z; rawD = Math.hypot(dx, dz); }
+        else { dx = AIM.rayDirX; dz = AIM.rayDirZ; rawD = 1e9; }
+        const hl = Math.hypot(dx, dz) || 1;
+        const dist = clamp(rawD, minR, maxR);
+        if (rawD > maxR + 0.05) aimKind = 'max';
+        R.aimWantD = dist;               // the range asked for, before the bank pulls it in
+        R.aim.set(cam.position.x + dx / hl * dist, 0, cam.position.z + dz / hl * dist);
         constrainCastPoint(spot, water, game.time, cam.position, R.aim, 0.35);
         const aimDir = V[6].subVectors(R.aim, cam.position);
         if (Math.hypot(aimDir.x, aimDir.z) > 0.2) R.yaw = damp(R.yaw, Math.atan2(-aimDir.x, -aimDir.z), 10, dt);
       } else {
         R.yaw = damp(R.yaw, gazeYaw + clamp(inp.nx * 0.36, -0.36, 0.36), 9, dt);
+        // looking around / keyboard: keep the last range, laid out where the rod points
+        const d0 = R.aimWantD > 0 ? clamp(R.aimWantD, minR, maxR) : clamp(maxR * 0.6, minR, maxR);
+        const fdir = yawDir(R.yaw, 0, V[1]);
+        R.aim.set(cam.position.x + fdir.x * d0, 0, cam.position.z + fdir.z * d0);
+        constrainCastPoint(spot, water, game.time, cam.position, R.aim, 0.35);
       }
+      R.aimDist = Math.hypot(R.aim.x - cam.position.x, R.aim.z - cam.position.z);
       if (inp.down) R.charge = clamp(R.charge + dt / 1.1, 0, 1);
       // Idle ready follows downward look so lowering the rod lays the lure naturally onto the dock/rock/walkway!
       const idlePitch = clamp(0.28 + (game.lookPitch || 0) * 0.72 + (inp.ny || 0) * 0.14, -0.54, 0.48);
@@ -3618,10 +3706,29 @@ export function createLureMode(game) {
         R.bailHand = reach && R.bailT < (R.bailK >= 1 ? 1.0 : 1.2);
         if ((R.bailK > 0.995) !== !!reel.bailOpen) reel.setBail(R.bailK > 0.995);
       }
-      if (inp.released && R.charge > 0.08 && (R.isBait || !reel.bailDrive || R.bailK >= 0.995)) {
+      /* Charge no longer shortens the cast: it tightens the scatter around the aimed spot (the
+         outer ring closes in) — and loading a baitcaster into its last third still risks a nest. */
+      const spreadR = aimSpread(R.aimDist, R.charge);
+      R.aimSpreadR = spreadR;
+      const riskNow = R.castRisk(R.charge);
+      R.aimKind = riskNow > 0.02 ? 'risk' : aimKind === 'max' ? 'max' : R.charge > 0.92 ? 'tight' : 'ok';
+      AIM.show(R.aim, spreadR, R.aimKind, R.charge > 0.02 ? rod.tipPos : null, 2 + R.aimDist * 0.18);
+      /* A spinning reel's line is only free once the hand has flipped the bail. A quick flick
+         released before that is not swallowed: it is buffered and fires the moment the bail is over. */
+      const bailReady = R.isBait || !reel.bailDrive || R.bailK >= 0.995;
+      if (inp.pressed) R.castQueued = false;
+      if (inp.released && R.charge > 0.08 && !bailReady) R.castQueued = true;
+      if ((inp.released || R.castQueued) && !inp.down && R.charge > 0.08 && bailReady) {
+        R.castQueued = false;
         R.state = 'casting'; R.castT = 0;
-        const dist = Math.max(4, cam.position.distanceTo(R.aim) * (0.35 + 0.65 * R.charge));
-        R.castTarget = V[2].copy(cam.position).add(V[3].subVectors(R.aim, cam.position).setY(0).normalize().multiplyScalar(dist)).clone();
+        AIM.hide();
+        R.castTarget = R.aim.clone();
+        scatterInto(R.castTarget, spreadR);
+        {
+          // the scatter never carries a cast past the rod's reach
+          const sx = R.castTarget.x - cam.position.x, sz = R.castTarget.z - cam.position.z, sd = Math.hypot(sx, sz);
+          if (sd > maxR) { R.castTarget.x = cam.position.x + sx / sd * maxR; R.castTarget.z = cam.position.z + sz / sd * maxR; }
+        }
         R.castTarget.y = 0;
         constrainCastPoint(spot, water, game.time, cam.position, R.castTarget, 0.35);
         const effDist = cam.position.distanceTo(R.castTarget);
