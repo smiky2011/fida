@@ -682,33 +682,38 @@ export function gearMulFor(gear = 3) {
   return GEAR_RATIOS[idx];
 }
 
-/* Smooth rotational-inertia flywheel damper (`tau ≈ 0.11s` coast-down):
-   - Retrieve (`rate > 0`, `dragOut <= 0.35`): cranks strictly forward (`+1`), scaled by `G1..G5`.
-   - Active drag scream (`dragOut > 0.35`): smoothly transitions into `-0.55` reverse payout.
-   - Idle (`rate === 0`): coasts down exponentially over ~0.11s with zero step/stop jumps. */
-function crankEase(tau = 0.11) {
+/* Smooth rotational-inertia damper. For geared reels the signed step drives two paths:
+   positive rotation winds through the handle, while negative rotation slips at the spool. */
+function crankEase({ antiReverse = true, tau = 0.11 } = {}) {
   let omega = 0;
   const step = (rate, dt, opts = null) => {
     const dragOut = opts && Number.isFinite(opts.dragOut) ? opts.dragOut : 0;
     const gearScale = (opts && opts.applyGear && opts.gear != null) ? gearMulFor(opts.gear) : 1;
     let target = 0;
-    if (dragOut > 0.35) {
+    const paying = dragOut > (antiReverse ? 0 : 0.35);
+    if (antiReverse && dt === undefined) {
+      if (paying || rate < 0) { omega = 0; return Math.min(rate, 0); }
+      return rate;
+    }
+    if (paying) {
       const base = (opts && opts.baseRate) || 12;
       const dragK = clamp(0.65 + (dragOut - 0.35) * 0.75, 0.65, 1.25);
-      target = -0.55 * base * dragK;
+      target = -0.55 * base * dragK * (antiReverse ? Math.min(1, dragOut / 0.35) : 1);
     } else if (rate > 0) {
       target = Math.abs(rate) * gearScale;
-    } else if (rate < -0.35) {
+    } else if (rate < (antiReverse ? 0 : -0.35)) {
       target = -0.55 * Math.abs(rate);
     }
     const safeDt = Math.max(0, Math.min(dt || 0.016, 0.1));
     const k = 1 - Math.exp(-safeDt / Math.max(0.03, tau));
+    // The clutch switches drive paths immediately. Only the active shaft eases in.
+    if (antiReverse && target * omega < 0) omega = 0;
     omega += (target - omega) * k;
     if (Math.abs(omega) < 1e-3 && target === 0) omega = 0;
     return omega * safeDt;
   };
   step.reset = () => { omega = 0; };
-  step.omega = () => omega;
+  step.omega = () => antiReverse ? Math.max(0, omega) : omega;
   return step;
 }
 /* CNC perforated large-arbor radial spoke disc in local YZ plane (extruded along +X) */
@@ -1005,12 +1010,12 @@ export function spinningReel({ size = 1, lineColor = 0x8fc2a8, accent = 0xb8862e
     /* Three real spinning-reel operating states with ~0.11s flywheel rotational inertia:
        1. Winding (rate > 0): left handle turns strictly forward (+1) scaled by G1..G5 -> 5.6:1
           bevel gear spins rotor & bail roller while worm-shaft oscillates spool fore-and-aft.
-       2. Active Drag Scream (dragOut > 0.35 or rate < -0.35): smoothly reverses (-0.55) via
-          flywheel damper while spool pays out line against the carbon drag stack.
+       2. Active Drag Scream: the anti-reverse clutch locks the handle and rotor as the
+          spool pays out line against the carbon drag stack.
        3. Bail Open: wire flips ~92°, rotor & handle stay 100% still, line spirals off front lip. */
     turn(rate, dt, opts = null) {
       if (dt === undefined) {
-        const da = rate || 0;
+        const da = crank(rate || 0, dt, opts);
         if (da > 0) {
           spin += da;
           LOG.crank += da; LOG.wound += da * GEAR_SPIN * rLine;
@@ -1029,8 +1034,8 @@ export function spinningReel({ size = 1, lineColor = 0x8fc2a8, accent = 0xb8862e
         coneAct += (0 - coneAct) * Math.min(1, dt * 6);
       } else {
         const dSpin = crank(rate || 0, dt, opts);
-        spin += dSpin;
         if (dSpin >= 0) {
+          spin += dSpin;
           if (rate > 0) {
             LOG.crank += dSpin;
             LOG.wound += dSpin * GEAR_SPIN * rLine;
@@ -1591,13 +1596,15 @@ export function baitcaster({ lineColor = 0x2a5a3a, accent = 0xa8282a, body: body
         clutchDriven = false;
       }
       if (!this.bailOpen || r > 0) {
-        const dSpin = dt === undefined ? r : crank(r, dt, opts);
-        spin += dSpin;
+        const dSpin = crank(r, dt, opts);
+        spin += Math.max(0, dSpin);
         if (dSpin >= 0 && r > 0) {
           LOG.crank += dSpin;
           LOG.wound += dSpin * GEAR_BAIT * rLine;
         } else if (dSpin < 0) {
-          LOG.paid += (-dSpin) * GEAR_BAIT * rLine;
+          const dSpool = dSpin * GEAR_BAIT;
+          out += dSpool;
+          LOG.paid -= dSpool * rLine;
         }
       }
       // Euler 'XYZ' applies Ry(π) before Rx(θ): θ = -spin swings top of crank (+Y) forward (-Z, 从后往前绕);
@@ -1881,13 +1888,15 @@ export function conventionalReel({ body: bodyColor = 0x2a2e34, spoolCap: specCap
       if (this.bailOpen && !(r > 0)) {
         crank.reset();
       } else {
-        const dSpin = dt === undefined ? r : crank(r, dt, opts);
-        spin += dSpin;
+        const dSpin = crank(r, dt, opts);
+        spin += Math.max(0, dSpin);
         if (dSpin >= 0 && r > 0) {
           LOG.crank += dSpin;
           LOG.wound += dSpin * GEAR_CONV * rLine;
         } else if (dSpin < 0) {
-          LOG.paid += (-dSpin) * GEAR_CONV * rLine;
+          const dSpool = dSpin * GEAR_CONV;
+          out += dSpool;
+          LOG.paid -= dSpool * rLine;
         }
       }
       // Euler 'XYZ' applies Ry(π) before Rx(θ): θ = -spin swings top of power crank forward (-Z, 从后往前绕)
@@ -2028,7 +2037,7 @@ export function flyReel({ lineColor = 0xd6e84a, backing = 0xf2efe6, frameColor =
   knRivet.position.set(0.005, 0.033, 0); handle.add(knRivet);
   bake(body);
   let spin = 0, rLine = 0.0385;
-  const crank = crankEase();
+  const crank = crankEase({ antiReverse: false });
   const LOG = turnLog();
   const lineMesh = spool.children.find((c) => c.material === flyLineMat);
   const ledger = lineLedger();
@@ -2109,7 +2118,7 @@ export function inlineReel({ lineColor = 0x9ad0e8, color = 0x1f5aa8 } = {}) {
   const inLineMat = lineMat([lineColor]);
   spool.add(latheX([[0.012, -Wd / 2 + 0.003], [0.0185, -Wd / 2 + 0.003], [0.0185, Wd / 2 - 0.005], [0.012, Wd / 2 - 0.005]], inLineMat, 40));
   // +x is World Left on a hanging (!onTop) inline ice reel; handle is parented to body (NOT spool)
-  // so free-spool dropping spins the spool forward while the crank handle stays 100% locked still!
+  // so free-spool dropping unwinds the spool while the crank handle stays locked.
   const handle = new THREE.Group(); handle.position.set(Wd / 2 - 0.001, CY, 0); body.add(handle);
   const arm = sweptCrankArm([[0.0015, -0.004, 0], [0.0055, 0.008, 0], [0.0095, 0.019, 0]], [0.0014, 0.0028], [0.0012, 0.0022], am);
   handle.add(arm);
@@ -2164,8 +2173,8 @@ export function inlineReel({ lineColor = 0x9ad0e8, color = 0x1f5aa8 } = {}) {
       if (this.bailOpen && !(r > 0)) {
         crank.reset();
       } else {
-        const dSpin = dt === undefined ? r : crank(r, dt, opts);
-        crankSpin += dSpin;
+        const dSpin = crank(r, dt, opts);
+        crankSpin += Math.max(0, dSpin);
         spoolSpin += dSpin * GEAR_INLINE;
         if (dSpin >= 0 && r > 0) {
           LOG.crank += dSpin;
@@ -2186,7 +2195,7 @@ export function inlineReel({ lineColor = 0x9ad0e8, color = 0x1f5aa8 } = {}) {
     payOut(m) {
       if (!(m > 0)) return;
       LOG.paid += m;
-      spoolSpin += m / Math.max(1e-4, rLine);
+      spoolSpin -= m / Math.max(1e-4, rLine);
       spool.rotation.x = spoolSpin;
       ledger.paid += m;
     },
@@ -2196,7 +2205,7 @@ export function inlineReel({ lineColor = 0x9ad0e8, color = 0x1f5aa8 } = {}) {
       LOG.out = m;
       rLine = fillRadius(0.0125, 0.0185, ledger.out, 60);
       if (lineMesh) { const k = rLine / 0.0185; lineMesh.scale.set(1, k, k); }
-      if (free > 0) { spoolSpin += free / Math.max(1e-4, rLine); spool.rotation.x = spoolSpin; }
+      if (free > 0) { spoolSpin -= free / Math.max(1e-4, rLine); spool.rotation.x = spoolSpin; }
     },
     lineOnSpool() { return rLine; },
     log: LOG,

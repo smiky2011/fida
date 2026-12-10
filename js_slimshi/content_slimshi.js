@@ -349,7 +349,7 @@ export const TOPUPS = [
 ];
 
 export const ACHIEVEMENTS = [
-  { id: 'first', zh: '第一条 data', en: 'First data', how: (s) => s.catches >= 1 },
+  { id: 'first', zh: '第一条鱼', en: 'First fish', how: (s) => s.catches >= 1 },
   { id: 'heipiao', zh: '黑漂提竿', en: 'Struck on the sink', how: (s) => s.heipiao >= 1 },
   { id: 'junk', zh: '钓到一只袜子', en: 'Caught a sock', how: (s) => s.junk >= 1 },
   { id: 'reviewer', zh: '质检上瘾', en: 'Hooked on review', how: (s) => s.reviews >= 30 },

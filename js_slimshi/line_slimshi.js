@@ -869,7 +869,21 @@ export function createRodLine(rod, game, { color = 0xe8efe8, opacity = 0.8 } = {
   const rodArcAttr = new THREE.BufferAttribute(rodArcArr, 1).setUsage(THREE.DynamicDrawUsage);
   geo.setAttribute('aArc', rodArcAttr);
   const isFly = rod.kind === 'fly';
-  const rodTint = isFly ? new THREE.Color(color) : new THREE.Color(color).lerp(WHITE_C, 0.86);
+  const rodTint = isFly ? new THREE.Color(0xa6b642) : new THREE.Color(color).lerp(WHITE_C, 0.86);
+  if (isFly && rod.group.parent) {
+    // The fly mode adds its tube meshes before the rod line. Each tube's main
+    // hairline and clear leader share a position buffer.
+    const baseTint = new THREE.Color(color);
+    for (const tube of rod.group.parent.children) {
+      if (!tube.isMesh || !tube.material.color?.equals(baseTint) || !tube.material.emissive?.equals(baseTint)) continue;
+      const [hair, leader] = tube.children;
+      if (!hair?.isLine || !leader?.isLine || hair.geometry.attributes.position !== leader.geometry.attributes.position) continue;
+      tube.material.color.copy(rodTint);
+      tube.material.emissive.copy(rodTint);
+      hair.material.color.copy(rodTint);
+      hair.material.opacity = 0.88;
+    }
+  }
   const rodLineMat = new THREE.LineBasicMaterial({ color: rodTint, vertexColors: true, transparent: true, opacity });
   if (!isFly) enhanceWetBraidLineMaterial(rodLineMat, 'rod');
   else enhanceWetMonoLineMaterial(rodLineMat, 'flyrod');
@@ -1148,8 +1162,7 @@ export function createRodLine(rod, game, { color = 0xe8efe8, opacity = 0.8 } = {
       if (gside.lengthSq() < 1e-8) gside.set(0, 0, 1);
       gside.normalize(); if (!rod.guidesUp) gside.negate();
 
-      // Seat intermediate running guides snugly against their inner SiC load-bearing wall (toward blank)
-      // while G_0 on a spinning rod takes the choked end of the rotating reel-to-stripper spiral cone.
+      // G_0 on a spinning rod takes the choked end of the rotating reel-to-stripper spiral cone.
       const firstGuide = (rod.lineVia ? 1 : 0) + (rod.lineVia2 ? 1 : 0) + 1;
       const isSpinCone = reel.kind === 'spin' && !rod.lineVia && pts.length > firstGuide + 1;
       const gHoles = rod.guideHoles || null;
@@ -1192,14 +1205,14 @@ export function createRodLine(rod, game, { color = 0xe8efe8, opacity = 0.8 } = {
         }
       }
 
-      // Seat subsequent running guides (G_1 .. G_{k-1}) steadily against the blank-side inner SiC rim:
-      // ZERO rotation or spiral past the 1st Stripper Guide!
+      // Load seats the line against the blank-side SiC rim on top-mounted guides
+      // and the lower rim on under-slung guides. The spiral ends at the stripper.
       if (gHoles) {
-        const tens = clamp(rl._tension || 0, 0.2, 1);
+        const seat = (rod.guidesUp ? -1 : 1) * 0.32 * clamp(rl._tension || 0, 0.2, 1);
         for (let gi = (isSpinCone ? 1 : 0); gi < gHoles.length; gi++) {
           const pIdx = firstGuide + gi;
           if (pIdx >= pts.length - 1) break;
-          pts[pIdx].addScaledVector(gside, -gHoles[gi] * 0.32 * tens);
+          pts[pIdx].addScaledVector(gside, gHoles[gi] * seat);
         }
       }
       if (spinConeState.active && firstGuide + 1 < pts.length) {
