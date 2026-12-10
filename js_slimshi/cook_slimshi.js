@@ -792,6 +792,7 @@ class CookPass extends Pass {
     this.rtSoft = new THREE.WebGLRenderTarget(2, 2, half);
     // the depth of the kitchen on its own, for soft particles
     this.rtDepth = new THREE.WebGLRenderTarget(2, 2, { depthTexture: new THREE.DepthTexture(2, 2), depthBuffer: true });
+    this.depthResolution = new THREE.Vector2(this.rtDepth.width, this.rtDepth.height);
     this.depthMat = new THREE.MeshDepthMaterial();
     this.softObjects = [];
     this.blurMat = new THREE.ShaderMaterial(BLUR);
@@ -827,6 +828,7 @@ class CookPass extends Pass {
     this.rtAO.setSize(Math.max(2, w), Math.max(2, h));
     this.rtSoft.setSize(hw, hh);
     this.rtDepth.setSize(Math.max(2, w), Math.max(2, h));
+    this.depthResolution.set(this.rtDepth.width, this.rtDepth.height);
     this.blurMat.uniforms.uRes.value.set(hw, hh);
     this.compMat.uniforms.uAspect.value = w / Math.max(1, h);
     if (this.ao) this.ao.setSize(Math.max(2, Math.floor(w * this.aoScale)), Math.max(2, Math.floor(h * this.aoScale)));
@@ -990,25 +992,12 @@ function chefKnife() {
   sh.bezierCurveTo(0.19, 0.036, 0.15, 0.046, 0.09, 0.0505);
   sh.lineTo(0.006, 0.052);
   sh.lineTo(0, 0.0);
-  const blade = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 0.0022, bevelEnabled: true, bevelSize: 0.0006, bevelThickness: 0.0005, bevelSegments: 2, curveSegments: 18 }), mat('blade'));
+  // The bevel follows the curved blade outline all the way around the tip.
+  const bladeGeo = new THREE.ExtrudeGeometry(sh, { depth: 0.0022, bevelEnabled: true, bevelSize: 0.0006, bevelThickness: 0.0005, bevelSegments: 2, curveSegments: 18 });
+  const blade = new THREE.Mesh(bladeGeo, [mat('blade'), mat('bladeSpine')]);
   blade.position.z = -0.0011;
   blade.castShadow = true;
   g.add(blade);
-  // the ground bevel line along the edge, a shade brighter where the light catches it
-  const edge = new THREE.Mesh(new THREE.BoxGeometry(0.195, 0.0012, 0.0026), mat('blade'));
-  edge.position.set(0.098, 0.0035, 0);
-  edge.rotation.z = 0.008;
-  g.add(edge);
-  // Damascus spine chamfer: a bright steel-grain facet along the top of the blade
-  const spine = new THREE.Mesh(new THREE.BoxGeometry(0.188, 0.00105, 0.0034), mat('bladeSpine'));
-  spine.position.set(0.094, 0.0502, 0);
-  spine.rotation.z = -0.012;
-  spine.castShadow = false;
-  g.add(spine);
-  const spineBevel = new THREE.Mesh(new THREE.BoxGeometry(0.176, 0.00055, 0.0022), mat('bladeSpine'));
-  spineBevel.position.set(0.090, 0.0494, 0);
-  spineBevel.rotation.z = 0.22;
-  g.add(spineBevel);
   /* the handle runs in line with the spine, not the middle of the blade: the drop from handle
      to edge is what lets the knuckles clear the board while the whole edge is on it */
   const HY = 0.037;
@@ -1236,19 +1225,20 @@ function heroGarnishCutouts(scale = 1) {
 }
 
 function placeHeroGarnishCutouts(group, F, centerX, centerZ, yaw = 0) {
-  if (!group || !F || typeof F.top !== 'function') return;
+  if (!group || !F || typeof F.topWorld !== 'function') return;
+  const point = V3();
   for (const mesh of group.children) {
     const def = mesh.userData.layout || {};
     const x = centerX + (def.dx || 0);
     const z = centerZ + (def.dz || 0);
-    const y = F.top(x, z);
+    const y = F.topWorld(x, z);
     if (y == null) {
       mesh.visible = false;
       continue;
     }
     mesh.visible = true;
-    mesh.position.set(x, y + 0.0007, z);
-    mesh.rotation.set(-Math.PI / 2, yaw + (def.yaw || 0), 0);
+    mesh.position.copy(group.worldToLocal(point.set(x, y + 0.0007, z)));
+    mesh.rotation.set(-Math.PI / 2, yaw + (def.yaw || 0), 0, 'YXZ');
   }
 }
 
@@ -2103,6 +2093,8 @@ function makeFish(c, { lookOverride = null } = {}) {
   const mats = [];
   f.group.traverse((o) => {
     if (!o.isMesh || !o.material || Array.isArray(o.material)) return;
+    const slot = o.userData && o.userData.slot;
+    const taggedEye = slot === 'eye' || slot === 'ball' || slot === 'iris';
     const m = o.material.clone();
     // 40 cm from a warm practical, the game's full wet-gloss stack blows to white
     if (m.clearcoat !== undefined) {
@@ -2110,7 +2102,7 @@ function makeFish(c, { lookOverride = null } = {}) {
       m.clearcoatRoughness = Math.max(m.clearcoatRoughness, 0.1);
     }
     m.envMapIntensity = 1.0;
-    const cornea = !!(o.material.userData && o.material.userData.isCornea) || m.blending === THREE.AdditiveBlending;
+    const cornea = !taggedEye && (slot === 'cornea' || !!(o.material.userData && o.material.userData.isCornea) || m.blending === THREE.AdditiveBlending);
     if (cornea) {
       // The game fish uses an additive highlight shell; in the cook pass that blooms into a
       // detached white orb, so treat it as a faint normal-blended cornea cap instead.
@@ -2126,7 +2118,7 @@ function makeFish(c, { lookOverride = null } = {}) {
     }
     // keep the game's own bend shader (clone() drops it), then add the cook tint
     const swim = o.material.onBeforeCompile;
-    const fin = !!m.transparent && !cornea;
+    const fin = !!m.transparent && !cornea && !taggedEye;
     if (fin) {
       applyOptionalCustomStem(m, 'map', 'cook_fin_caudal_crispy_amber_uv', {
         repeat: [1, 1],
@@ -2140,7 +2132,8 @@ function makeFish(c, { lookOverride = null } = {}) {
     }
     const isBody = o === bodyMesh && !sea;
     // the eye: the dark ball and the painted iris; cooked, a fish's eye turns opaque white
-    const eye = !cornea && !fin && !isBody && ((m.color && m.color.getHex() === 0x0a0c0b) || (m.map && m.map.image && m.map.image.width <= 256 && !m.transmission));
+    const eye = taggedEye || (slot == null && !cornea && !fin && !isBody &&
+      ((m.color && m.color.getHex() === 0x0a0c0b) || (m.map && m.map.image && m.map.image.width <= 256 && !m.transmission)));
     m.onBeforeCompile = (sh, r) => {
       if (swim) swim(sh, r);
       sh.uniforms.uCook = CU.k; sh.uniforms.uCookCol = CU.col; sh.uniforms.uCrust = CU.crust; sh.uniforms.uBraise = CU.braise; sh.uniforms.uSteam = CU.steam; sh.uniforms.uFried = CU.fried; sh.uniforms.uSear = CU.sear; sh.uniforms.uCookWet = CU.wet; sh.uniforms.uHeroOil = CU.heroOil; sh.uniforms.uHeroSweep = CU.heroSweep;
@@ -3580,7 +3573,18 @@ function makeFillet(L, W, T) {
   m.customProgramCacheKey = () => 'cook-fillet5';
   const mesh = new THREE.Mesh(g, m);
   mesh.castShadow = mesh.receiveShadow = true;
-  return { mesh, U };
+  const topWorld = (x, z) => {
+    mesh.updateWorldMatrix(true, false);
+    _ray.set(V3(x, mesh.matrixWorld.elements[13] + T * 2, z), V3(0, -1, 0));
+    let hit = _ray.intersectObject(mesh, false)[0];
+    // At a shared vertex, rounding can put the ray outside both adjacent triangles.
+    if (!hit) {
+      _ray.ray.origin.x += 0.000001;
+      hit = _ray.intersectObject(mesh, false)[0];
+    }
+    return hit ? hit.point.y : null;
+  };
+  return { mesh, U, topWorld };
 }
 const T_flesh = () => T.flesh();
 
@@ -5094,10 +5098,7 @@ function kitchenTaomilao(L, FI) {
         if (!st.topCache) st.topCache = new Map();
         const key = `${x.toFixed(4)},${z.toFixed(4)}`;
         if (st.topCache.has(key)) return st.topCache.get(key);
-        filG.updateMatrixWorld(true);
-        _ray.set(V3(x, 0.5, z), V3(0, -1, 0));
-        const hit = _ray.intersectObject(fil.mesh, false)[0];
-        const y = hit ? hit.point.y : slP.y + flT * 0.5;
+        const y = fil.topWorld(x, z) ?? slP.y + flT * 0.5;
         if (t > 13.4) st.topCache.set(key, y);
         return y;
       };
@@ -5107,7 +5108,7 @@ function kitchenTaomilao(L, FI) {
       garnish.rotation.set(0, 0.4, 0);
       garnishCards.visible = garnish.visible;
       if (garnishCards.visible) {
-        placeHeroGarnishCutouts(garnishCards, F, gTo.x - flL * 0.01, gTo.z, 0.38);
+        placeHeroGarnishCutouts(garnishCards, fil, gTo.x - flL * 0.01, gTo.z, 0.38);
       }
       // the salt falls from the fingers in a short shower, onto the skin
       salt.visible = t > 15.3;
@@ -5367,11 +5368,13 @@ export function createCook(engine) {
   const drips = new Drips(scene, 160, { color: 0xdcecff, size: 0.0045, opacity: 0.9 });
   const finishSpark = new Drips(scene, 108, { color: 0xffdf98, size: 0.0055, opacity: 0.95, grav: 11.6 });
   const steam = new Steam(scene, 320);
-  // the steam fades where it meets the world: it is left out of the depth prepass it reads
-  pass.softObjects = [steam.mesh, drips.points];
+  // Transient effects are hidden during the depth prepass read by the steam.
+  const sharedSoftObjects = [steam.mesh, drips.points, finishSpark.points];
+  pass.softObjects = sharedSoftObjects;
   {
     const su = steam.material.uniforms;
     su.uDepth.value = pass.rtDepth.depthTexture;
+    su.uRes.value = pass.depthResolution;
     su.uSoft.value = 1;
     su.uCam.value.set(camera.near, camera.far);
   }
@@ -6449,6 +6452,7 @@ export function createCook(engine) {
 
   function clearStation() {
     arms.reset();
+    pass.softObjects = sharedSoftObjects;
     if (R.station) { scene.remove(R.station.group); disposeStation(R.station.group); R.station = null; R.rigKey = null; }
     if (R.item) { scene.remove(R.item.pivot); disposeStation(R.item.pivot); R.item = null; }
     if (R.parts) { for (const p of R.parts) { if (p.pivot.parent) p.pivot.parent.remove(p.pivot); disposeStation(p.pivot); } R.parts = null; }
@@ -6480,6 +6484,11 @@ export function createCook(engine) {
     }
     scene.add(st.group);
     scene.add(F.pivot);
+    pass.softObjects = [
+      ...sharedSoftObjects,
+      ...(st.tickers || []).map((fx) => fx.mesh),
+      ...(st.extraFx || []).map((fx) => fx.points)
+    ];
     R.station = st; R.rigKey = key2; R.item = F; R.dish = dish;
     // the hands come in over this station's boards and irons, not only over the counter
     arms.setFloor(stationSurf(st));
@@ -6800,7 +6809,8 @@ export function createCook(engine) {
         let mats = null;
         try {
           if (pass.w <= 4 || pass.h <= 4) {
-            pass.setSize(Math.max(2, engine.width || 1280), Math.max(2, engine.height || 720));
+            const size = r.getDrawingBufferSize(new THREE.Vector2());
+            pass.setSize(Math.max(2, size.x), Math.max(2, size.y));
           }
           r.localClippingEnabled = true;
           if (prevShadowType !== THREE.BasicShadowMap) r.shadowMap.type = THREE.PCFShadowMap;
@@ -6956,7 +6966,6 @@ export function createCook(engine) {
     pass.compMat.uniforms.uTime.value += dt;
     {
       const su = steam.material.uniforms;
-      su.uRes.value.set(Math.max(1, engine.width), Math.max(1, engine.height));
       su.uKeyDir.value.copy(key.position).normalize();
       su.uKeyCol.value.copy(key.color).multiplyScalar(0.45 + 0.3 * key.intensity);
     }

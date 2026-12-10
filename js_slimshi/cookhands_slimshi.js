@@ -308,12 +308,13 @@ const FADE_PARS = `
     for (int n = 0; n < 2; n++) { float d = mod(k, 2.0); k = floor(k / 2.0); float e = mod(k, 2.0); k = floor(k / 2.0); b += f * (d * 2.0 + e); f *= 0.25; }
     return b;
   }`;
-const FADE_FRAG = `
+const FADE_FRAG = (weight = '1.0') => `
   {
     float dcam = length(vViewPosition);
     // a tight band: solid cloth, then gone — a half-faded sleeve reads as plastic
     float a = smoothstep(uFade.x, uFade.y, dcam);
     a = smoothstep(0.25, 0.75, a);
+    a = mix(1.0, a, ${weight});
     if (a < 0.999 && a < fadeDither(gl_FragCoord.xy) + 0.03) discard;
   }`;
 const SKIN_SSS = `
@@ -358,7 +359,7 @@ function handSkin(info) {
       // distance of p from segment a-b, and where along it (0..1, unclamped)
       vec2 segD(vec3 p, vec3 a, vec3 b){ vec3 ab = b - a; float t = dot(p - a, ab) / max(1e-6, dot(ab, ab)); return vec2(length(p - a - ab * clamp(t, 0.0, 1.0)), t); }`)
       .replace('#include <map_fragment>', `#include <map_fragment>
-      ${FADE_FRAG}
+      ${FADE_FRAG()}
       {
         vec3 p = vBind;
         vec3 c = skinBase(p);
@@ -456,17 +457,18 @@ function armSkin() {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aRest; varying vec3 vRest;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = aRest;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vRest; float skThin = 0.0, skH0 = 0.0;
+      varying vec3 vRest; float skThin = 0.0, skH0 = 0.0, skWarmBand = 0.0;
       ${SKIN_COMMON}
       ${FADE_PARS}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
-      ${FADE_FRAG}
+      ${FADE_FRAG(`smoothstep(${CUFF0 * LF}, ${S1 * LF}, vRest.z)`)}
       {
         // vRest: x radial (+) / ulnar, y back (+) / inside, z metres up from the wrist
         vec3 p = vRest;
         vec3 c = skinBase(p);
         float dorsal = smoothstep(-0.004, 0.012, p.y);
-        float inside = smoothstep(0.004, -0.014, p.y);
+        float inside = 1.0 - smoothstep(-0.014, 0.004, p.y);
+        skWarmBand = mix(0.35, 0.7, inside);
         // the back of the forearm sees the sun, the inside does not: tanned above, paler and a
         // little cooler below, the way the hand's back and palm differ
         c *= mix(vec3(1.0), vec3(0.9, 0.85, 0.8), dorsal);
@@ -532,9 +534,11 @@ function jacketMaterial() {
   m.userData.fade = fade;
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uFade = fade;
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${FADE_PARS}
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vSleeveZ;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSleeveZ = position.z;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vSleeveZ;\n${FADE_PARS}
       float jkH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`)
-      .replace('#include <map_fragment>', `#include <map_fragment>\n${FADE_FRAG}
+      .replace('#include <map_fragment>', `#include <map_fragment>\n${FADE_FRAG(`smoothstep(${CUFF_H}, ${CUFF_H + 0.08}, vSleeveZ)`)}
       // a little unevenness in the white: washed cotton is never one value
       diffuseColor.rgb *= 0.96 + 0.05 * jkH(floor(vNormalMapUv * 90.0));`);
   };
@@ -575,7 +579,7 @@ class ChefHand {
     this.ang = {};
     this.pose = clonePose(POSES.rest);
     this.wristLocal = V3(0, 0, -0.07);
-    this.cap = { c: V3(0, 0.006, -0.085), rx: 0.03, ry: 0.02, z: -0.085 };
+    this.cap = { c: V3(0, 0.006, -0.085), rx: 0.03, ry: 0.02 };
     this.gripCache = new Map();
     this.ready = null;
     if (!lazy) this.ensureLoaded();
@@ -667,7 +671,7 @@ class ChefHand {
       if (p.z < zMin + 0.012) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
       if (Math.abs(p.x) < 0.02 && p.z > -0.01 && p.z < 0.03) palmY = Math.min(palmY, p.y);
     }
-    this.cap = { c: V3((x0 + x1) / 2, (y0 + y1) / 2, zMin), rx: (x1 - x0) / 2, ry: (y1 - y0) / 2, z: zMin };
+    this.cap = { c: V3((x0 + x1) / 2, (y0 + y1) / 2, zMin), rx: (x1 - x0) / 2, ry: (y1 - y0) / 2 };
     void palmY;
     const wl = V3(); this.jointLocal('wrist', wl); this.wristLocal.copy(wl);
     this.loaded = true;
@@ -904,7 +908,7 @@ class ChefArm {
       const prof = [];                                      // [out (m), z (m), layer-edge flag]
       const arc = (cd, cz, r, a0, a1, n) => { for (let k = 0; k <= n; k++) { const a = lerp(a0, a1, k / n); prof.push([cd + Math.cos(a) * r, cz + Math.sin(a) * r]); } };
       // under the band, against the skin, then round the bottom fold onto the face
-      prof.push([0.0012, H * 0.42]);
+      prof.push([-0.003, H * 0.42]);
       arc(0.0042, 0.0034, 0.003, Math.PI, Math.PI * 1.5, 4);          // inside of the bottom fold
       arc(0.0042, 0.0034, 0.003, -Math.PI * 0.5, 0, 4);                // outside of it
       // the face of the lower turn, up to the edge of the upper turn, which stands proud of it
@@ -914,7 +918,7 @@ class ChefArm {
       prof.push([0.0084 + t * 0.2, H * 0.72], [0.0083, H * 0.86]);
       arc(0.0053, H - 0.003, 0.003, 0, Math.PI * 0.5, 4);              // over the top fold
       arc(0.0053, H - 0.003, 0.003, Math.PI * 0.5, Math.PI, 4);
-      prof.push([0.0024, H * 0.7]);
+      prof.push([-0.003, H * 0.7], prof[0]);
       const NP = prof.length, NRb = 72;
       const pos = [], col = [], uv = [], idx = [];
       // where the band gathers: a few soft pinches round it, each running a little diagonal
@@ -1108,7 +1112,7 @@ function driveArm(A, camera, dt) {
   const grip = clamp((pose.f.reduce((s, f) => s + f[0] + f[1], 0) / 8 - 0.3) / 0.7);
   const hm = H.group.matrixWorld;
   const wristW = H.wristLocal.clone().applyMatrix4(hm);
-  const capC = H.cap.c.clone().setZ(H.cap.z + 0.012).applyMatrix4(hm);
+  const capC = H.cap.c.clone().applyMatrix4(hm);
   const hX = V3().setFromMatrixColumn(hm, 0).normalize();
   const hY = V3().setFromMatrixColumn(hm, 1).normalize();
   const hZ = V3().setFromMatrixColumn(hm, 2).normalize();
@@ -1180,7 +1184,7 @@ function buildForearm(A, capC, hX, hY, hZ, E, grip) {
   const P0 = capC, P3 = E;
   const span = P0.distanceTo(P3);
   const toE = P3.clone().sub(P0).normalize();
-  const P1 = P0.clone().addScaledVector(hZ, -0.028).lerp(P0.clone().addScaledVector(toE, 0.028), 0.35);
+  const P1 = P0.clone().addScaledVector(hZ, -0.045);
   const P2 = P3.clone().addScaledVector(toE, -span * 0.8);
   const bez = (t, o) => {
     const u = 1 - t;
@@ -1196,7 +1200,8 @@ function buildForearm(A, capC, hX, hY, hZ, E, grip) {
     const t = clamp(s);
     bez(t, cur);
     if (s < 0) cur.addScaledVector(hZ, -s * span);
-    T.copy(bez(Math.min(1, t + 0.01), _a)).sub(bez(Math.max(0, t - 0.01), _b)).normalize().negate();
+    if (s <= 0) T.copy(hZ);
+    else T.copy(bez(t + 0.01, _a)).sub(bez(Math.max(0, t - 0.01), _b)).normalize().negate();
     if (i > 0) {
       const ax = _c.copy(frames[i - 1].T).cross(T);
       const sn = ax.length();
@@ -1206,22 +1211,19 @@ function buildForearm(A, capC, hX, hY, hZ, E, grip) {
   }
   frames.forEach((fr, i) => {
     const sC = Math.max(0, fr.s);
-    const [rxBase, ryBase] = foreR(sC, cap);
-    const wristBlend = smooth01(clamp((fr.s + 0.03) / 0.18));
-    const rx = lerp(cap.rx * 0.98, rxBase, wristBlend);
-    const ry = lerp(cap.ry * 1.03, ryBase, wristBlend);
-    const seamPush = (1 - wristBlend) * 0.006;
-    const seamLift = (1 - wristBlend) * 0.004;
+    const [rx, ry] = foreR(sC, cap);
+    // The leading ring sits inside the hand, then opens to cover the wrist cap.
+    const overlap = lerp(0.88, 1, smooth01(clamp((fr.s - S0) / -S0)));
     for (let j = 0; j <= NR; j++) {
       const a = (j / NR) * Math.PI * 2;
       const [sx, sy] = foreShape(sC, a, rs, grip);
-      const x = sx * rx, y = sy * ry + Math.max(0, sy) * seamLift;
+      const x = sx * rx * overlap, y = sy * ry * overlap;
       const v = i * (NR + 1) + j;
       pos.setXYZ(
         v,
-        fr.c.x + fr.X.x * x + fr.Y.x * y + fr.T.x * seamPush,
-        fr.c.y + fr.X.y * x + fr.Y.y * y + fr.T.y * seamPush,
-        fr.c.z + fr.X.z * x + fr.Y.z * y + fr.T.z * seamPush
+        fr.c.x + fr.X.x * x + fr.Y.x * y,
+        fr.c.y + fr.X.y * x + fr.Y.y * y,
+        fr.c.z + fr.X.z * x + fr.Y.z * y
       );
       rest.setXYZ(v, x * rs, y, fr.s * LF);
     }
