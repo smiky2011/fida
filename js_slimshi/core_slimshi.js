@@ -123,9 +123,9 @@ export function makeFog(color, density, falloff) {
 /* ---------- quality ---------- */
 
 export const QUALITY = {
-  low:    { name: 'low',    pixelRatio: 1.0,  swiftPixelRatio: 0.85, msaa: 0, shadows: 1024, reflect: 0,    bloom: false, grass: 0.35, pip: 224, shadowSoft: false, ao: 0,    transmission: false, fastPath: true },
-  medium: { name: 'medium', pixelRatio: 1.0,  swiftPixelRatio: 0.9,  msaa: 2, shadows: 1536, reflect: 0.3,  bloom: true,  grass: 0.65, pip: 288, shadowSoft: true,  ao: 0,    transmission: false, fastPath: false },
-  high:   { name: 'high',   pixelRatio: 1.25, swiftPixelRatio: 1.0,  msaa: 4, shadows: 2048, reflect: 0.45, bloom: true,  grass: 1.0,  pip: 352, shadowSoft: true,  ao: 0.45, transmission: false, fastPath: false }
+  low:    { name: 'low',    pixelRatio: 1.0,  swiftPixelRatio: 0.85, msaa: 0, shadows: 1024, reflect: 0,    bloom: false, grass: 0.35, pip: 224, shadowSoft: false, ao: 0,    transmission: false, fastPath: true, fpsCap: 30 },
+  medium: { name: 'medium', pixelRatio: 1.0,  swiftPixelRatio: 0.9,  msaa: 2, shadows: 1536, reflect: 0.3,  bloom: true,  grass: 0.65, pip: 288, shadowSoft: true,  ao: 0,    transmission: false, fastPath: false, fpsCap: 60 },
+  high:   { name: 'high',   pixelRatio: 1.25, swiftPixelRatio: 1.0,  msaa: 4, shadows: 2048, reflect: 0.45, bloom: true,  grass: 1.0,  pip: 352, shadowSoft: true,  ao: 0.40, transmission: false, fastPath: false, fpsCap: 60 }
 };
 
 const LOW_END_RENDERER_RE = /SwiftShader|llvmpipe|Software|Basic Render|GDI Generic|Intel\(R\) HD Graphics|Intel\(R\) UHD Graphics 6|Mali-G5|Adreno \(TM\) [345]/i;
@@ -475,17 +475,21 @@ class SoftGTAOPass extends GTAOPass {
     this.scene.traverse((o) => {
       cache.set(o, o.visible);
       if (o.isPoints || o.isLine || o.isSprite) { o.visible = false; return; }
-      const m = o.material;
-      if (!m) return;
-      // AO is a contact effect: past AO_FAR it is under a pixel at half resolution, so far
-      // meshes (the far bank, impostor woods, ridges) stay out of the pre-pass entirely
-      if (o.userData.impostor || o.userData.ridge || (o.layers && o.layers.mask === 2)) { o.visible = false; return; }
-      // parts smaller than an AO texel (rod guides, beads, knots) add nothing to it
+      if (o.userData._aoRole === undefined || o.userData._aoMat !== o.material) {
+        let role = 1;
+        const m = o.material;
+        if (!m) role = -1;
+        else if (o.userData.impostor || o.userData.ridge || (o.layers && o.layers.mask === 2)) role = -1;
+        else {
+          const mm = Array.isArray(m) ? m[0] : m;
+          if (!mm || mm.transparent || mm.alphaTest > 0 || mm.depthWrite === false || mm.side === THREE.BackSide || o.userData.noAO || o.userData.water || (mm.isShaderMaterial && mm.uniforms && (mm.uniforms.uWave || mm.uniforms.uDeep))) role = -1;
+        }
+        o.userData._aoRole = role;
+        o.userData._aoMat = o.material;
+      }
+      if (o.userData._aoRole === -1) { o.visible = false; return; }
       if (o.visible && o.geometry && worldRadius(o) < AO_MIN) { o.visible = false; return; }
       if (o.visible && beyond(o, cam, AO_FAR)) { o.visible = false; return; }
-      const mm = Array.isArray(m) ? m[0] : m;
-      // water is drawn by its own shader (waves, normals) and must neither cast nor take AO
-      if (!mm || mm.transparent || mm.alphaTest > 0 || mm.depthWrite === false || mm.side === THREE.BackSide || o.userData.noAO || o.userData.water || (mm.isShaderMaterial && mm.uniforms && (mm.uniforms.uWave || mm.uniforms.uDeep))) o.visible = false;
     });
   }
 }
@@ -537,6 +541,74 @@ function runCull(camPos) {
 }
 
 /* ---------- renderer ---------- */
+
+export function createFrameGate() {
+  let lastT = 0;
+  return function gate(now, fpsCap) {
+    if (!fpsCap || fpsCap >= 120) return true;
+    const minInterval = Math.max(0, 1000 / fpsCap - 2.0);
+    if (now - lastT < minInterval) return false;
+    lastT = now;
+    return true;
+  };
+}
+
+function getResolveReadFramebuffer(renderer, target) {
+  const props = renderer.properties.get(target);
+  return props.__webglMultisampledFramebuffer || props.__webglFramebuffer || null;
+}
+
+function getResolveDrawFramebuffer(renderer, target) {
+  if (!target) return null;
+  const props = renderer.properties.get(target);
+  return props.__webglFramebuffer || null;
+}
+
+function resolveMsaaColor(renderer, sourceTarget, destTarget, w, h, renderToScreen = false) {
+  const gl = renderer.getContext();
+  const state = renderer.state;
+  renderer.setRenderTarget(renderToScreen ? null : destTarget);
+  state.bindFramebuffer(gl.READ_FRAMEBUFFER, getResolveReadFramebuffer(renderer, sourceTarget));
+  state.bindFramebuffer(gl.DRAW_FRAMEBUFFER, renderToScreen ? null : getResolveDrawFramebuffer(renderer, destTarget));
+  // RGBA16F MSAA resolves stay on NEAREST here to match Three r160's WebGL2 resolve path.
+  gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+  state.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+  renderer.setRenderTarget(null);
+}
+
+class MsaaSceneRenderPass extends RenderPass {
+  constructor(scene, camera, msaa) {
+    super(scene, camera);
+    this.msaa = msaa;
+    this.sceneMsaaRT = null;
+  }
+  setSize(w, h) {
+    if (this.sceneMsaaRT) { this.sceneMsaaRT.dispose(); this.sceneMsaaRT = null; }
+    if (this.msaa > 0) {
+      this.sceneMsaaRT = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: this.msaa });
+    }
+  }
+  render(renderer, writeBuffer, readBuffer) {
+    const oldAutoClear = renderer.autoClear;
+    renderer.autoClear = false;
+    if (this.sceneMsaaRT) {
+      renderer.setRenderTarget(this.sceneMsaaRT);
+      if (this.clear) renderer.clear(renderer.autoClearColor, renderer.autoClearDepth, renderer.autoClearStencil);
+      renderer.render(this.scene, this.camera);
+      const w = this.sceneMsaaRT.width;
+      const h = this.sceneMsaaRT.height;
+      resolveMsaaColor(renderer, this.sceneMsaaRT, readBuffer, w, h, this.renderToScreen);
+    } else {
+      renderer.setRenderTarget(this.renderToScreen ? null : readBuffer);
+      if (this.clear) renderer.clear(renderer.autoClearColor, renderer.autoClearDepth, renderer.autoClearStencil);
+      renderer.render(this.scene, this.camera);
+    }
+    renderer.autoClear = oldAutoClear;
+  }
+  dispose() {
+    if (this.sceneMsaaRT) { this.sceneMsaaRT.dispose(); this.sceneMsaaRT = null; }
+  }
+}
 
 export function createEngine(canvas, qualityName = 'medium') {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
@@ -596,12 +668,12 @@ export function createEngine(canvas, qualityName = 'medium') {
       engine.pipTarget = null;
     }
     if (engine.ao) { engine.ao.dispose && engine.ao.dispose(); engine.ao = null; }
-    const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: q.fastPath ? 0 : q.msaa });
-    const composer = new EffectComposer(renderer, rt);
+    const postRT = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 0 });
+    const composer = new EffectComposer(renderer, postRT);
+    const rp = new MsaaSceneRenderPass(null, null, q.fastPath ? 0 : q.msaa);
+    composer.addPass(rp);
     composer.setPixelRatio(1);
     composer.setSize(w, h);
-    const rp = new RenderPass(null, null);
-    composer.addPass(rp);
     /* ambient occlusion: the creases where things meet — a rock in the shallows, roots in the
        bank, the hull on the water line, a hand on a grip. Computed from opaque geometry only:
        foliage cards, water and the sky are left out of its pre-pass (as solid quads they would
@@ -617,7 +689,7 @@ export function createEngine(canvas, qualityName = 'medium') {
         distanceExponent: 1.85,
         thickness: isHigh ? 0.46 : 0.55,
         scale: 0.92,
-        samples: isHigh ? 16 : 8,
+        samples: isHigh ? 10 : 8,
         distanceFallOff: 0.92,
         screenSpaceRadius: false
       });
@@ -626,14 +698,37 @@ export function createEngine(canvas, qualityName = 'medium') {
         depthPhi: 0.85,
         normalPhi: 3.6,
         radius: 4,
-        rings: isHigh ? 3 : 2,
-        samples: isHigh ? 12 : 8
+        rings: 2,
+        samples: 8
       });
       ao.blendIntensity = isHigh ? 0.54 : 0.48;
       composer.addPass(ao);
       engine.ao = ao;
     }
-    for (const p of engine.extraPasses) composer.addPass(p);
+    for (const p of engine.extraPasses) {
+      if (p.constructor.name === 'RevealPass' && q.msaa > 0 && !q.fastPath) {
+        if (!p.msaaRT) {
+          p.msaaRT = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: q.msaa });
+        } else {
+          p.msaaRT.setSize(w, h);
+        }
+        if (!p._origRender) {
+          p._origRender = p.render.bind(p);
+          p.render = function(renderer, writeBuffer, readBuffer, ...rest) {
+            p._origRender(renderer, p.msaaRT, readBuffer, ...rest);
+            resolveMsaaColor(renderer, p.msaaRT, writeBuffer, p.msaaRT.width, p.msaaRT.height, p.renderToScreen);
+          };
+        }
+      } else if (p.constructor.name === 'RevealPass' && p.msaaRT) {
+        p.msaaRT.dispose();
+        p.msaaRT = null;
+        if (p._origRender) {
+          p.render = p._origRender;
+          p._origRender = null;
+        }
+      }
+      composer.addPass(p);
+    }
     if (!q.fastPath && !softwareRenderer) {
       const atmos = new ShaderPass(AtmosShader);
       atmos.uniforms.uAspect.value = w / h;
@@ -777,7 +872,7 @@ export function createEngine(canvas, qualityName = 'medium') {
     }
     if (engine.atmos) {
       const au = engine.atmos.uniforms;
-      engine.atmos.enabled = (au.uSunOn.value > 0.002 || au.uFlare.value > 0.002 || au.uRain.value > 0.002);
+      engine.atmos.enabled = (au.uSunOn.value > 0.001 || au.uFlare.value > 0.001 || au.uRain.value > 0.001);
     }
     if (engine.grade) engine.grade.uniforms.uTime.value = engine.time;
     if (engine.composer) engine.composer.render();

@@ -857,7 +857,7 @@ export function createWarmup(game, engine) {
     }
 
     const camAll = syncCompileCamera();
-    const mainMsaaRT = (engine.composer && engine.composer.readBuffer) || rtMsaa;
+    const mainMsaaRT = (engine.renderPass && engine.renderPass.sceneMsaaRT) || (engine.composer && engine.composer.readBuffer) || rtMsaa;
     const mainCompileTasks = [
       compileAsyncWithRT(warmScene, camAll, game.scene, mainMsaaRT, myGen),
       compileAsyncWithRT(shadowScene, camAll, shadowScene, rtShadow, myGen)
@@ -952,7 +952,8 @@ export function createWarmup(game, engine) {
 
     stage = 'waiting-reveal';
     status.stage = stage;
-    const revMsaaRT = (engine.composer && engine.composer.writeBuffer) || rtMsaa;
+    const rp = engine.extraPasses ? engine.extraPasses.find(p => p.constructor.name === 'RevealPass') : null;
+    const revMsaaRT = (rp && rp.msaaRT) || (engine.composer && engine.composer.writeBuffer) || rtMsaa;
     const revealCompileTasks = [
       compileAsyncWithRT(warmReveal, game.reveal.camera, game.reveal.scene, revMsaaRT, myGen),
       compileAsyncWithRT(postBlurScene, microCam, postBlurScene, rtFlat, myGen),

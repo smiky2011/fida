@@ -150,8 +150,12 @@ export function createGame(engine, input) {
 
   game.applyRuntimePerfGuard = (avgDt = 0, avgWork = 0) => {
     let level = 0;
-    if (avgDt > 0.031 || avgWork > 23) level = 1;
-    if (avgDt > 0.039 || avgWork > 29) level = 2;
+    const q = engine.quality;
+    const is30 = q && q.fpsCap === 30;
+    const t1 = is30 ? 0.042 : 0.031;
+    const t2 = is30 ? 0.050 : 0.039;
+    if (avgDt > t1 || avgWork > 23) level = 1;
+    if (avgDt > t2 || avgWork > 29) level = 2;
     if (level === game.perfGuardLevel) return level;
     game.perfGuardLevel = level;
     applyPerfGuardToWaters(level);
