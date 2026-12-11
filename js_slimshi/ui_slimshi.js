@@ -1869,8 +1869,13 @@ export function createUI(game, engine) {
         tlFoldBtn),
       !tlFolded && h('div', { class: 'chips' },
         h('span', { class: 'chip clockchip', title: zh ? '钓场时刻（设置里可调一天时长）' : 'Time at the swim (day length in Settings)' }, clockText()),
-        methods, rig, neighborZoneChip, seaStationChip, seaZoneChip, tackleChip, pipChip, polarizedChip));
+        methods, rig, neighborZoneChip, seaStationChip, seaZoneChip, tackleChip, pipChip, polarizedChip),
+      !tlFolded && h('div', { id: 'coop-tl-peers-slimshi', class: 'coop-tl-peers-slimshi', hidden: true, 'aria-live': 'polite' }));
     bumpHudGeom();
+    try {
+      const coop = (typeof window !== 'undefined' && window.__fida && window.__fida.coopPresence);
+      if (coop && typeof coop.paint === 'function') coop.paint();
+    } catch (_) { /* ignore */ }
   }
 
   /* ---------- top right: the purse & active meal buff ---------- */

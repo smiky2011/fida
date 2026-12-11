@@ -45,6 +45,9 @@ SESSION_TTL = 30 * 86400
 PBKDF2_ITERS = 200000
 ONLINE_WINDOW_S = 180
 LIVE_REPORT_MIN_KG = 3.0
+TROPHY_WINDOW_S = 600
+PULSE_PEER_LIMIT = 12
+PULSE_TROPHY_LIMIT = 8
 SAVE_MERGE_RETRIES = 4
 STALE_PURGE_INTERVAL_S = 30 * 60
 CLOUD_BASELINE_COINS = 700
@@ -365,6 +368,7 @@ class Api:
             'billing_claim_daily': (self.billing_claim_daily, True), 'iaa_reward_claim': (self.iaa_reward_claim, True),
             'billing_webhook': (self.billing_webhook, False),
             'notices': (self.notices, True), 'seen': (self.seen, True),
+            'presence_pulse': (self.presence_pulse, False),
         }
 
     def _maybe_purge_stale_server_data(self, force=False):
@@ -1217,19 +1221,33 @@ class Api:
                 out['report'] = rep
         return out
 
+    def _pulse_spot_ok(self, spot):
+        if not spot:
+            return False
+        st = (R.CONTENT.reload().spots or {}).get(spot)
+        if not st:
+            return False
+        modes = st.get('modes') or ()
+        return 'raid' not in modes and spot != 'neighbor'
+
+    def _empty_pulse(self):
+        return {'ok': True, 'spots': {}, 'sameSpotPeers': [], 'recentTrophies': []}
+
     def _live_swim(self, uid):
         mine = self.store.one('SELECT spot, mode, report_json, report_at FROM presence WHERE user_id=?', (uid,)) or {}
         spot = mine.get('spot')
         mode = mine.get('mode')
         if not spot:
             return {'spot': None, 'mode': mode, 'count': 0, 'others': [], 'recent': None}
+        viewer_dev = 1 if self._user_is_dev(uid) else 0
         rows = self.store.all(
             '''SELECT pr.user_id, pr.mode, pr.seen_at, pr.report_json, pr.report_at, u.name
                FROM presence pr JOIN users u ON u.id=pr.user_id
                WHERE pr.spot=? AND pr.seen_at>=? AND pr.user_id<>?
+                 AND COALESCE(pr.is_dev, 0)=?
                ORDER BY pr.seen_at DESC, pr.report_at DESC, pr.user_id
                LIMIT 12''',
-            (spot, now() - ONLINE_WINDOW_S, uid),
+            (spot, now() - ONLINE_WINDOW_S, uid, viewer_dev),
         )
         others, recent = [], None
         for r in rows:
@@ -1327,6 +1345,151 @@ class Api:
                     )
         except Exception:
             pass
+
+    def presence_pulse(self, ctx, body):
+        """Real-player same-spot presence + recent trophy feed. Fail-open, zero bots."""
+        try:
+            body = body if isinstance(body, dict) else {}
+            uid = ctx.get('uid')
+            src = body.get('presence') if isinstance(body.get('presence'), dict) else {}
+            spot = _word(body.get('spot') or src.get('spot'), 24)
+            mode = _word(body.get('mode') or src.get('mode'), 16)
+            if spot and not self._pulse_spot_ok(spot):
+                spot = None
+            if mode == 'raid':
+                mode = None
+            viewer_dev = 0
+            if uid:
+                payload = self._presence_payload(body, fallback_spot=spot, fallback_mode=mode, ctx=ctx)
+                if spot:
+                    payload['spot'] = spot
+                if mode:
+                    payload['mode'] = mode
+                self.touch_online(uid, force=True, presence=payload)
+                viewer_dev = 1 if self._user_is_dev(uid, override=self._extract_is_dev(ctx, body)) else 0
+            else:
+                viewer_dev = 1 if self._extract_is_dev(ctx, body) else 0
+            tcut = now() - ONLINE_WINDOW_S
+            trophy_cut = now() - TROPHY_WINDOW_S
+            live = {}
+            try:
+                rows = self.store.all(
+                    '''SELECT pr.user_id, pr.spot, pr.mode, pr.seen_at, pr.is_dev, u.name
+                       FROM presence pr JOIN users u ON u.id=pr.user_id
+                       WHERE pr.seen_at>=? AND COALESCE(pr.is_dev, 0)=?
+                         AND pr.spot IS NOT NULL AND pr.spot<>?''',
+                    (tcut, viewer_dev, ''),
+                ) or []
+            except Exception:
+                rows = []
+            for r in rows:
+                pid = _row_pick(r, 'user_id', 'userId')
+                psp = _word(_row_pick(r, 'spot'), 24)
+                if not pid or not self._pulse_spot_ok(psp):
+                    continue
+                live[int(pid)] = {
+                    'id': int(pid),
+                    'name': str(_row_pick(r, 'name') or '').strip(),
+                    'mode': _word(_row_pick(r, 'mode'), 16),
+                    'spot': psp,
+                    'seen_at': float(_row_pick(r, 'seen_at', 'seenAt', dflt=0) or 0),
+                }
+            mem_cut = tcut
+            for pid, rec in list(self._presence_mem.items()):
+                try:
+                    pid_i = int(pid)
+                except (TypeError, ValueError):
+                    continue
+                if float(rec.get('seen_at') or 0) < mem_cut:
+                    continue
+                if bool(rec.get('is_dev')) != bool(viewer_dev):
+                    continue
+                psp = _word(rec.get('spot'), 24)
+                if not self._pulse_spot_ok(psp):
+                    continue
+                if pid_i in live and float(live[pid_i].get('seen_at') or 0) >= float(rec.get('seen_at') or 0):
+                    continue
+                nm = live.get(pid_i, {}).get('name') or ''
+                if not nm:
+                    try:
+                        u = self.user(pid_i)
+                        nm = str((u or {}).get('name') or '').strip()
+                    except Exception:
+                        nm = ''
+                if not nm:
+                    continue
+                live[pid_i] = {
+                    'id': pid_i,
+                    'name': nm,
+                    'mode': _word(rec.get('mode'), 16),
+                    'spot': psp,
+                    'seen_at': float(rec.get('seen_at') or 0),
+                }
+            spots = {}
+            for rec in live.values():
+                if not rec.get('name'):
+                    continue
+                sp = rec['spot']
+                spots[sp] = int(spots.get(sp, 0)) + 1
+            my_spot = None
+            if uid and uid in live:
+                my_spot = live[uid].get('spot')
+            if not my_spot:
+                my_spot = spot
+            peers = []
+            if my_spot:
+                for rec in sorted(live.values(), key=lambda x: (-float(x.get('seen_at') or 0), x.get('id') or 0)):
+                    if rec.get('spot') != my_spot:
+                        continue
+                    if uid and rec.get('id') == uid:
+                        continue
+                    if not rec.get('name'):
+                        continue
+                    peers.append({'id': rec['id'], 'name': rec['name'], 'mode': rec.get('mode')})
+                    if len(peers) >= PULSE_PEER_LIMIT:
+                        break
+            trophies = []
+            try:
+                trows = self.store.all(
+                    '''SELECT c.id, c.user_id, u.name, c.species, c.kg, c.spot, c.at
+                       FROM catches c JOIN users u ON u.id=c.user_id
+                       WHERE c.state=? AND c.at>=? AND c.kg>=? AND COALESCE(c.is_dev, 0)=?
+                       ORDER BY c.at DESC, c.id DESC
+                       LIMIT 8''',
+                    ('landed', trophy_cut, LIVE_REPORT_MIN_KG, viewer_dev),
+                ) or []
+            except Exception:
+                trows = []
+            seen_ids = set()
+            for r in trows:
+                cid = _row_pick(r, 'id')
+                if cid is None:
+                    continue
+                try:
+                    cid_i = int(cid)
+                except (TypeError, ValueError):
+                    continue
+                if cid_i in seen_ids:
+                    continue
+                uname = str(_row_pick(r, 'name') or '').strip()
+                species = _word(_row_pick(r, 'species'), 24)
+                kg = _num(_row_pick(r, 'kg'), LIVE_REPORT_MIN_KG, 2000)
+                cspot = _word(_row_pick(r, 'spot'), 24)
+                if not uname or not species or kg is None:
+                    continue
+                seen_ids.add(cid_i)
+                trophies.append({
+                    'catchId': cid_i,
+                    'userId': int(_row_pick(r, 'user_id', 'userId') or 0),
+                    'userName': uname,
+                    'species': species,
+                    'weightKg': round(float(kg), 3),
+                    'spot': cspot,
+                    'ts': round(float(_row_pick(r, 'at', dflt=0) or 0), 3),
+                })
+            return {'ok': True, 'spots': spots, 'sameSpotPeers': peers, 'recentTrophies': trophies}
+        except Exception:
+            return self._empty_pulse()
 
     # ------------------------------------------------------------ sessions
 

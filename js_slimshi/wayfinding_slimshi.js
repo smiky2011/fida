@@ -460,7 +460,7 @@ export function installWayfindingSlimshi(ui, game) {
       );
       grid.append(btn);
     }
-    card.append(head, grid);
+    card.append(head, grid, el('div', { id: 'coop-omni-presence-slimshi', class: 'coop-omni-presence-slimshi' }));
     backdrop.append(card);
     const root = document.getElementById('ui') || document.body;
     root.append(backdrop);

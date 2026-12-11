@@ -1036,19 +1036,39 @@ async def setup_state(page, state, scheme='auto'):
         if st != 'play':
             await page.evaluate("() => window.__fida.ui.go('reservoir','tai')")
             await wait_play(page, 'reservoir', 'tai')
-        hooked = await page.evaluate("""() => {
-            const F = window.__fida, m = F.game.mode;
-            if (!m) return false;
-            try { if (m.reset && m.state !== 'ready' && m.state !== 'wait') m.reset(); } catch (e) {}
-            F.aim(0, 0.02); F.hold(true);
-            for (let i = 0; i < 18; i++) F.tick(1 / 30);
-            F.hold(false);
-            for (let i = 0; i < 40; i++) F.tick(1 / 30);
-            if (m.forceHook) m.forceHook();
-            for (let i = 0; i < 8; i++) F.tick(1 / 30);
-            if (m.fight) { F.hold(true); return true; }
-            return false;
-        }""")
+        hooked = False
+        for _attempt in range(3):
+            hooked = await page.evaluate("""() => {
+                const F = window.__fida, g = F && F.game, m = g && g.mode;
+                if (!m) return false;
+                try { g.paused = false; g.uiBlock = false; g.warmingCurtain = false; } catch (e) {}
+                const arm = () => {
+                    const mid = g.modeId || 'tai';
+                    const st = String(m.state || '');
+                    if (mid === 'lure' && !['retrieve', 'bite'].includes(st)) m.state = 'retrieve';
+                    else if (mid === 'ice' && !['jig', 'bite'].includes(st)) m.state = 'jig';
+                    else if (mid === 'fly' && st !== 'drift') m.state = 'drift';
+                    else if (mid === 'sea' && !['jig', 'bite', 'retrieve'].includes(st)) m.state = 'jig';
+                    else if (!['waiting', 'settling'].includes(st)) m.state = 'waiting';
+                };
+                const tryHook = () => {
+                    try { if (m.reset) m.reset(); } catch (e) {}
+                    try { F.aim(0, 0.02); F.hold(true); } catch (e) {}
+                    for (let i = 0; i < 24; i++) F.tick(1 / 30);
+                    try { F.hold(false); } catch (e) {}
+                    for (let i = 0; i < 56; i++) F.tick(1 / 30);
+                    try { arm(); } catch (e) {}
+                    try { if (m.forceHook) m.forceHook(); } catch (e) {}
+                    for (let i = 0; i < 12; i++) F.tick(1 / 30);
+                    if (m.fight) { try { F.hold(true); } catch (e) {} return true; }
+                    return false;
+                };
+                if (tryHook()) return true;
+                return tryHook();
+            }""")
+            if hooked:
+                break
+            await asyncio.sleep(0.04)
         return hooked
     elif state == 'dex':
         await page.evaluate("() => window.__fida.ui.dex({speciesId:'crucian'})")

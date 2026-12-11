@@ -495,6 +495,33 @@ def _run_postgres_parity_checks():
         presence_sql,
     )
 
+    pulse_sql, pulse_ret = CS._sqlite_to_pg_numbered(
+        '''SELECT pr.user_id, pr.spot, pr.mode, pr.seen_at, pr.is_dev, u.name
+           FROM presence pr JOIN users u ON u.id=pr.user_id
+           WHERE pr.seen_at>=? AND COALESCE(pr.is_dev, 0)=?
+             AND pr.spot IS NOT NULL AND pr.spot<>?'''
+    )
+    pulse_sql = _normalized_sql(pulse_sql)
+    check(
+        'Neon translator numbers presence_pulse live-spot SELECT',
+        pulse_ret is False and '$1' in pulse_sql and '$2' in pulse_sql and '$3' in pulse_sql and 'COALESCE(pr.is_dev, 0)=' in pulse_sql,
+        pulse_sql,
+    )
+
+    trophy_sql, trophy_ret = CS._sqlite_to_pg_numbered(
+        '''SELECT c.id, c.user_id, u.name, c.species, c.kg, c.spot, c.at
+           FROM catches c JOIN users u ON u.id=c.user_id
+           WHERE c.state=? AND c.at>=? AND c.kg>=? AND COALESCE(c.is_dev, 0)=?
+           ORDER BY c.at DESC, c.id DESC
+           LIMIT 8'''
+    )
+    trophy_sql = _normalized_sql(trophy_sql)
+    check(
+        'Neon translator numbers presence_pulse trophy SELECT with is_dev isolation',
+        trophy_ret is False and '$4' in trophy_sql and 'COALESCE(c.is_dev, 0)=' in trophy_sql and 'LIMIT 8' in trophy_sql,
+        trophy_sql,
+    )
+
     login_sql, login_ret = CS._sqlite_to_pg_numbered(
         'SELECT id,name,salt,hash,iters FROM users WHERE nkey=?'
     )
@@ -1679,6 +1706,95 @@ def main():
     check('logout ends the session', st == 200, f'{st} {out}')
     st, out = Client().post('me', {}, token=tok)
     check('the token is dead after logout', st == 401, f'{st} {out}')
+
+    # --- SW v30 presence_pulse: real players, is_dev isolation, zero bots, trophy feed
+    VALID_PULSE_SPOTS = {'ditch', 'reservoir', 'villa', 'surge', 'harbor', 'stream', 'ice', 'coast'}
+    guest_st, guest_out = Client().post('presence_pulse', {})
+    guest_spots = guest_out.get('spots') or {}
+    guest_names = [t.get('userName') for t in (guest_out.get('recentTrophies') or [])]
+    check(
+        'unauthenticated presence_pulse fail-opens with zero bots and no same-spot peers',
+        guest_st == 200 and guest_out.get('ok') is True
+        and guest_out.get('sameSpotPeers') == []
+        and set(guest_spots).issubset(VALID_PULSE_SPOTS)
+        and all(isinstance(n, str) and n and not re.search(r'bot|npc|dummy|fake|robot', n, re.I) for n in guest_names),
+        f'{guest_st} {guest_out}',
+    )
+    pulse_a = register(name('plsa'))
+    pulse_b = register(name('plsb'))
+    st, before = pulse_a.post('presence_pulse', {'spot': 'reservoir', 'mode': 'tai'})
+    check('presence_pulse answers ok for a signed-in angler', st == 200 and before.get('ok') is True, f'{st} {before}')
+    n_before = int((before.get('spots') or {}).get('reservoir') or 0)
+    st, _ = pulse_b.post('presence_pulse', {'spot': 'reservoir', 'mode': 'tai'})
+    st, out = pulse_a.post('presence_pulse', {'spot': 'reservoir', 'mode': 'tai'})
+    spots = out.get('spots') or {}
+    peers = out.get('sameSpotPeers') or []
+    peer_ids = {p.get('id') for p in peers}
+    peer_names = [p.get('name') for p in peers]
+    check(
+        'presence_pulse reservoir count includes both new real anglers',
+        st == 200 and int(spots.get('reservoir') or 0) >= n_before + 1 and set(spots).issubset(VALID_PULSE_SPOTS),
+        f'{st} n_before={n_before} {out}',
+    )
+    check(
+        'sameSpotPeers lists the other real player and zero bots',
+        pulse_b.user_id in peer_ids and pulse_a.user_id not in peer_ids
+        and all(isinstance(n, str) and n and not re.search(r'bot|npc|dummy|fake|robot', n, re.I) for n in peer_names),
+        f'{st} {out}',
+    )
+    st, out = pulse_a.post('presence_pulse', {'spot': 'neighbor', 'mode': 'raid'})
+    check(
+        'presence_pulse ignores raid/neighbor spots (no fake occupancy)',
+        st == 200 and out.get('ok') is True and 'neighbor' not in (out.get('spots') or {}),
+        f'{st} {out}',
+    )
+    pulse_a.post('presence_pulse', {'spot': 'reservoir', 'mode': 'tai'})
+    st, snap = pulse_a.post('presence_pulse', {'spot': 'reservoir', 'mode': 'tai'})
+    n_norm = int((snap.get('spots') or {}).get('reservoir') or 0)
+    st, dout = board_dev.post('presence_pulse', {'spot': 'reservoir', 'mode': 'tai', 'devMode': True})
+    check(
+        'dev presence_pulse is sandboxed away from normal reservoir anglers',
+        st == 200 and dout.get('ok') is True
+        and all(p.get('id') != pulse_a.user_id and p.get('id') != pulse_b.user_id for p in (dout.get('sameSpotPeers') or [])),
+        f'{st} {dout}',
+    )
+    st, out = pulse_a.post('presence_pulse', {'spot': 'reservoir', 'mode': 'tai'})
+    check(
+        'normal presence_pulse does not count the dev sandbox angler',
+        st == 200 and int((out.get('spots') or {}).get('reservoir') or 0) == n_norm
+        and all(p.get('id') != board_dev.user_id for p in (out.get('sameSpotPeers') or [])),
+        f'{st} {out}',
+    )
+    st, land_out, _ = fish(pulse_b, species='grasscarp', spot='reservoir', mode='tai', wait=True, dev=False)
+    check('presence trophy setup lands a real grasscarp', st == 200 and land_out.get('catch'), f'{st} {land_out}')
+    trophy_id = land_out.get('catch') if st == 200 else None
+    st, out = pulse_a.post('presence_pulse', {'spot': 'reservoir', 'mode': 'tai'})
+    trophies = out.get('recentTrophies') or []
+    hit = next((t for t in trophies if t.get('catchId') == trophy_id), None)
+    check(
+        'presence_pulse broadcasts the real-player trophy to the same sandbox',
+        st == 200 and hit and hit.get('userId') == pulse_b.user_id
+        and hit.get('species') == 'grasscarp' and float(hit.get('weightKg') or 0) >= 3.0
+        and len([t for t in trophies if t.get('catchId') == trophy_id]) == 1,
+        f'{st} {out}',
+    )
+    st, land_dev, _ = fish(board_dev, species='grasscarp', spot='reservoir', mode='tai', wait=True)
+    check('dev sandbox can still land a trophy grasscarp', st == 200 and land_dev.get('catch'), f'{st} {land_dev}')
+    st, out = pulse_a.post('presence_pulse', {'spot': 'reservoir', 'mode': 'tai'})
+    trophies = out.get('recentTrophies') or []
+    check(
+        'normal presence_pulse hides dev-sandbox trophy catches',
+        st == 200 and all(t.get('userId') != board_dev.user_id and t.get('catchId') != land_dev.get('catch') for t in trophies),
+        f'{st} {out}',
+    )
+    st, out = board_dev.post('presence_pulse', {'spot': 'reservoir', 'mode': 'tai', 'devMode': True})
+    trophies = out.get('recentTrophies') or []
+    check(
+        'dev presence_pulse sees only sandbox trophies',
+        st == 200 and any(t.get('catchId') == land_dev.get('catch') for t in trophies)
+        and all(t.get('catchId') != trophy_id for t in trophies),
+        f'{st} {out}',
+    )
 
     st, body = a.get('/server_slimshi/data_slimshi/social_slimshi.db')
     check('the server records are not served', st == 404, str(st))

@@ -678,3 +678,16 @@ html, body { font-synthesis: style; font-synthesis-weight: none; }
   .so-ap-spin, .so-btn-spin, .so-ap-fill::after { animation: none; }
 }
 
+/* SW v30 co-angler presence badges + calm trophy toast */
+#coop-trophy-toast-slimshi { position: absolute; top: 64px; right: 14px; z-index: 8; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; pointer-events: none; max-width: min(340px, 46vw); }
+#hud.hud-zen ~ #coop-trophy-toast-slimshi,
+#hud.hud-focus-cast ~ #coop-trophy-toast-slimshi { display: none !important; }
+.coop-toast-card-slimshi { pointer-events: auto; font-family: var(--serif); font-size: 13px; line-height: 1.4; padding: 8px 12px; border-radius: 14px; color: var(--ink); background: var(--hud-paper-strong); box-shadow: var(--hud-shadow); }
+.coop-toast-card-slimshi button { min-height: 28px; min-width: 44px; margin-top: 4px; padding: 4px 10px; border-radius: 999px; border: 0; font: inherit; font-size: 12px; cursor: pointer; }
+.coop-spot-badge-slimshi, .coop-spot-roll-row-slimshi, .coop-omni-row-slimshi, .coop-tl-peer-slimshi { font-size: 12px; line-height: 1.35; }
+.coop-spot-badge-slimshi { display: inline-flex; align-items: center; margin: 4px 0 8px; padding: 4px 8px; border-radius: 999px; background: rgba(46,168,122,.12); }
+.coop-tl-peers-slimshi { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.coop-tl-peers-slimshi[hidden] { display: none !important; }
+.coop-tl-peers-slimshi button { min-height: 28px; min-width: 44px; padding: 4px 8px; border-radius: 10px; border: 0; font: inherit; font-size: 12px; cursor: pointer; }
+.coop-omni-presence-slimshi { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+

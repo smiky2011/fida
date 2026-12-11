@@ -296,6 +296,7 @@ async function loadOptionalSystems() {
   if (isDev) void ensureDevPanel(false);
   setTimeout(() => {
     import('./social_slimshi.js').catch(() => null);
+    import('./cooppresence_slimshi.js').catch(() => null);
   }, 0);
   markBootPhase('optional-done');
 }
