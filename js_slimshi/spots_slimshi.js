@@ -2354,7 +2354,7 @@ export function buildHarbor(ctx) {
       if (pts.length) {
         const pineMap = tex('pine_card_slimshi.png'); pineMap.wrapS = pineMap.wrapT = THREE.ClampToEdgeWrapping;
         const imp = bakeImpostor(pineTemplate(31, { height: 13 }), { leafMap: pineMap, leafColor: 0x8fa894, barkMap: tex('bark_albedo_slimshi.jpg'), key: 'isl-pine' });
-        coastLandGroup.add(impostorForest(imp, pts, { tint: 0.3 }));
+        coastLandGroup.add(impostorForest(imp, pts, { tint: 0.3, leaf: 'evergreen' }));
       }
     }
     for (let k = 0; k < 3; k++) {

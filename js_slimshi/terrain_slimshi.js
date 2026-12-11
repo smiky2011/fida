@@ -294,19 +294,21 @@ export function groundMaterial({
 
 /* ---------- far ridges ---------- */
 
-/* Distant ridgelines: rings of silhouette at increasing radius and haze, each with its own
-   ridged profile so the layers never repeat. The colour is blended toward the fog colour
-   with distance, so the far ring sits into the haze instead of standing in front of it. */
-export function farRidges({ radius = 900, height = 140, color = 0x41564c, fogColor = 0xb9c3c6, seed = 5, center = [0, 0], layers = 3, jag = 1 } = {}) {
+/* Distant silhouettes shaded from foot to crest and lit/fogged by the live scene.
+   Partial arcs start at +X and sweep toward +Z. */
+export function farRidges({ radius = 900, height = 140, color = 0x41564c, seed = 5, center = [0, 0], layers = 3, jag = 1, arc = Math.PI * 2 } = {}) {
   const group = new THREE.Group();
-  const fcol = new THREE.Color(fogColor);
+  const seg = Math.ceil(900 * arc / (Math.PI * 2));
+  const rows = 6;
+  const baseC = new THREE.Color(color);
+  const baseY = -20;
+  const partial = arc < Math.PI * 2;
+  const edgeFeather = Math.min(arc * 0.5, 0.25);
   for (let layer = 0; layer < layers; layer++) {
     const r = radius * (1 + layer * 0.42);
-    const seg = 900;
     const positions = [], colors = [], idx = [];
-    const baseC = new THREE.Color(color);
     for (let i = 0; i <= seg; i++) {
-      const a = (i / seg) * Math.PI * 2;
+      const a = (i / seg) * arc;
       const ca = Math.cos(a), sa = Math.sin(a);
       // three octaves of a ridged profile around the circle: sharp peaks, broad valleys
       let hh = 0;
@@ -315,12 +317,19 @@ export function farRidges({ radius = 900, height = 140, color = 0x41564c, fogCol
       hh += Math.pow(1 - Math.abs(fbm(ca * 11 + layer * 5, sa * 11 + seed, 2)), 2.0) * 0.15;
       const top = height * (0.4 + layer * 0.34) * (0.35 + hh * 1.2 * jag) + 8;
       const x = center[0] + ca * r, z = center[1] + sa * r;
-      positions.push(x, -20, z, x, top, z);
-      const haze = 0.3 + layer * 0.12;
-      const cTop = baseC.clone().lerp(fcol, haze).multiplyScalar(0.9 + hh * 0.18);
-      const cBot = baseC.clone().lerp(fcol, Math.min(0.95, haze + 0.12));
-      colors.push(cBot.r, cBot.g, cBot.b, cTop.r, cTop.g, cTop.b);
-      if (i < seg) { const b = i * 2; idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3); }
+      const edge = partial ? smooth(0, edgeFeather, Math.min(a, arc - a)) : 1;
+      const relief = 1 + (top - baseY - 1) * edge;
+      for (let row = 0; row <= rows; row++) {
+        const t = row / rows;
+        const shade = 0.68 + (0.30 + hh * 0.24) * smooth(0, 1, t);
+        positions.push(x, baseY + t * relief, z);
+        colors.push(baseC.r * shade, baseC.g * shade, baseC.b * shade);
+        if (i < seg && row < rows) {
+          const b = i * (rows + 1) + row;
+          const next = b + rows + 1;
+          idx.push(b, next, b + 1, b + 1, next, next + 1);
+        }
+      }
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));

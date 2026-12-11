@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import {
-  SHARED, fbm, bladeClump, terrainMaterial, buildTerrain, foliageMaterial, scatterInstances, samplePoints,
+  SHARED, fbm, bladeClump, terrainMaterial, buildTerrain, foliageMaterial, cardGeometry, scatterInstances, samplePoints,
   pineTemplate, forest, rockGeometry, rockMaterial, bindRiverbedMap
 } from './nature_slimshi.js';
 import { createOcean, bakeBed } from './water_slimshi.js';
@@ -134,7 +134,8 @@ export function buildCoast(ctx) {
   applyCoastBarnacleNormal(coastTerrainMat, [2.6, 2.6], 0.78);
   const terrain = buildTerrain(h, { x0: -200, z0: -140, w: 400, h: 260, res: 1.1, material: coastTerrainMat });
   root.add(terrain);
-  root.add(farRidges({ radius: 1500, height: 190, color: 0x53655a, fogColor: 0xc8d4dc, seed: 71, center: [0, 520], layers: 3, jag: 0.8 }));
+  // The positive-Z half backs the cliffs and leaves the shipping lane open.
+  root.add(farRidges({ radius: 1500, height: 190, color: 0x53655a, seed: 71, center: [0, 520], layers: 3, jag: 0.8, arc: Math.PI }));
   root.add(createVistaHorizon('coast', { center: [0, 60], innerRadius: 1080, outerRadius: 1360, innerHeight: 340, outerHeight: 470, yOffset: -28 }));
   const bed = bakeBed(h, { x: -160, z: -120, w: 320, h: 200 }, 384, 0, 18);
   // shoalJS: heightAt shoals from the same baked bed the shader reads, so the JS surface and the
@@ -290,7 +291,7 @@ export function buildCoast(ctx) {
       if (slopeAt(x, z) > 0.52 || y < 2.4 || y > 18) return null;
       return { x, y: y - 0.03, z, ry: r() * 6, s: 0.66 + r() * 0.34, sy: 0.9 + r() * 0.26 };
     }, rng);
-    if (flowerPts.length) root.add(scatterInstances(new THREE.PlaneGeometry(1.3, 1.45), flowerMat.mat, flowerMat.depth, flowerPts, { castShadow: false, tint: 0.20 }));
+    if (flowerPts.length) root.add(scatterInstances(cardGeometry(1.3, 1.45), flowerMat.mat, flowerMat.depth, flowerPts, { castShadow: false, tint: 0.20 }));
   }
   // wind-bent pines on the headland
   const pineMap = tex('pine_card_slimshi.png'); pineMap.wrapS = pineMap.wrapT = THREE.ClampToEdgeWrapping;

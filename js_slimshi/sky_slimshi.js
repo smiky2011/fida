@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { clamp, lerp, damp, tex, bus } from './core_slimshi.js';
+import { clamp, lerp, damp, tex, bus, FOG_GLSL } from './core_slimshi.js';
 import { backdropTexForSpot, customTexRecord } from './customtex_slimshi.js';
 import { windNow, WEATHER_PRESETS, setWeatherPreset, getWeatherPreset } from './conditions_slimshi.js';
 import { SHARED, gustAt } from './nature_slimshi.js';
@@ -45,7 +45,8 @@ export const VISTA_LIGHT = {
   uWarmth: { value: 0.2 },
   uNight: { value: 0.0 },
   uGrey: { value: 0.0 },
-  uFogDensity: { value: 0.0016 }
+  uFogDensity: { value: 0.0016 },
+  uFogFalloff: { value: 0.05 }
 };
 
 let SHARED_VISTA_GEO = null;
@@ -74,11 +75,11 @@ function getFallbackVistaTex() {
 
 const VISTA_VERT = /* glsl */`
 varying vec2 vUv;
-varying vec3 vWorldDir;
+varying vec3 vWorldPos;
 void main() {
   vUv = uv;
   vec4 wp = modelMatrix * vec4(position, 1.0);
-  vWorldDir = normalize(wp.xyz - cameraPosition);
+  vWorldPos = wp.xyz;
   gl_Position = projectionMatrix * viewMatrix * wp;
 }`;
 
@@ -86,6 +87,7 @@ const VISTA_FRAG = /* glsl */`
 uniform sampler2D uMap;
 uniform float uHasTex;
 uniform float uMistOnly;
+uniform float uLandwardOnly;
 uniform float uRepeatX;
 uniform float uAzimShift;
 uniform float uOpacity;
@@ -103,8 +105,11 @@ uniform float uWarmth;
 uniform float uNight;
 uniform float uGrey;
 uniform float uFogDensity;
+uniform float uFogFalloff;
 varying vec2 vUv;
-varying vec3 vWorldDir;
+varying vec3 vWorldPos;
+
+${FOG_GLSL}
 
 float vhHash(vec2 p) {
   p = fract(p * vec2(127.1, 311.7));
@@ -132,14 +137,23 @@ float vhNoiseWrap(vec2 p, float per) {
 
 void main() {
   float v = clamp(vUv.y, 0.008, 0.992);
-  // Seamless horizontal wrap (integer uRepeatX guarantees zero seam across CylinderGeometry u=0..1)
-  vec2 suv = vec2(vUv.x * uRepeatX + uAzimShift, v);
+  // The cylinder starts at +Z, on the landward side of the coast.
+  float landward = 1.0;
+  if (uLandwardOnly > 0.5) {
+    landward = smoothstep(0.0, 0.26, cos(vUv.x * 6.2831853));
+    if (landward < 0.003) discard;
+  }
 
   // Organic ridge & mist undulation so top and bottom edges never read as flat geometric rings
   float ang = (vUv.x + uAzimShift) * 6.2831853;
   vec2 ringP = vec2(cos(ang), sin(ang));
   float mistDrift = vhFbm(ringP * 3.2 + vec2(uTime * 0.004, -uTime * 0.003));
   float crestWave = (vhFbm(ringP * 5.5 + 3.1) - 0.5) * 0.09;
+  // Integer repeats and periodic offsets keep the wrap continuous.
+  vec2 suv = vec2(vUv.x * uRepeatX + uAzimShift + ringP.y * 0.12,
+                  clamp(v + crestWave * 0.32, 0.008, 0.992));
+  vec3 dir = normalize(vWorldPos - cameraPosition);
+  float fog = heightFogAmount(cameraPosition, vWorldPos, uFogDensity, uFogFalloff);
 
   // Bottom feather: melts seamlessly into horizon fog & valley mist banks
   float botStart = 0.015 + mistDrift * 0.045;
@@ -161,20 +175,20 @@ void main() {
     float driftM2 = (vUv.x + uAzimShift * 1.6) * 15.0 - uTime * 0.011 + mSilk1 * 0.55;
     float mSilk2 = vhNoiseWrap(vec2(driftM2, v * 30.0 - mSilk1 * 0.8), 15.0);
     float veil = 0.45 + 0.55 * smoothstep(0.32, 0.82, mSilk1 * 0.6 + mSilk2 * 0.4);
-    vec3 dirM = normalize(vWorldDir);
-    float sunMuM = max(dot(dirM, normalize(uSunDir)), 0.0);
+    float sunMuM = max(dot(dir, normalize(uSunDir)), 0.0);
     float mieM = pow(sunMuM, 5.0) * 0.38 + pow(sunMuM, 16.0) * 0.45;
     col = uHorizonCol * (1.03 - uNight * 0.14)
       + uSunCol * (0.10 + 0.38 * mieM) * (0.20 + 0.75 * uWarmth) * (1.0 - uNight * 0.85) * (1.0 - uGrey * 0.55)
       + vec3(0.028, 0.046, 0.082) * uNight;
-    alpha = clamp(lowWaist * veil * uOpacity, 0.0, 1.0);
+    col = mix(col, uHorizonCol, fog);
+    alpha = clamp(lowWaist * veil * uOpacity * mix(0.35, 1.0, fog), 0.0, 1.0);
   } else {
     vec3 raw = vec3(0.45, 0.52, 0.58);
     if (uHasTex > 0.5) {
       raw = texture2D(uMap, suv).rgb;
     } else {
       // Graceful procedural shanshui silhouette while high-res panorama streams in
-      float ridgeH = 0.36 + vhFbm(vec2(suv.x * 2.2, 1.7)) * 0.28;
+      float ridgeH = 0.36 + vhFbm(ringP * 2.2 + 1.7) * 0.28;
       float inMtn = 1.0 - smoothstep(ridgeH - 0.04, ridgeH + 0.06, v);
       raw = mix(vec3(0.68, 0.76, 0.84), vec3(0.24, 0.32, 0.36), inMtn);
     }
@@ -189,7 +203,6 @@ void main() {
 
     // Directional solar scattering: peaks & mist facing the sun catch warm rim/forward glow;
     // opposite azimuth cools into deep Rayleigh blue-slate shadow
-    vec3 dir = normalize(vWorldDir);
     vec2 sunXZ = length(uSunDir.xz) > 1e-3 ? normalize(uSunDir.xz) : vec2(0.0, -1.0);
     vec2 viewXZ = length(dir.xz) > 1e-3 ? normalize(dir.xz) : vec2(0.0, -1.0);
     float azimAlign = dot(viewXZ, sunXZ) * 0.5 + 0.5;
@@ -211,12 +224,11 @@ void main() {
     // - Lower third melts into exact horizon fog colour (zero seam with water/ground haze)
     // - Middle band carries aerial-perspective haze (thickening naturally in mist/rain weather)
     // - Upper third blends toward sky dome colour before alpha reaches zero
-    float weatherHaze = clamp(uHazeMix + uGrey * 0.28 + clamp((uFogDensity - 0.002) * 38.0, 0.0, 0.42), 0.12, 0.92);
     float lowMist = 1.0 - smoothstep(0.04, uBotFeather + 0.18, v);
     float highSky = smoothstep(topStart - 0.14, min(0.96, topStart + 0.24), v);
     vec3 skyMatch = mix(uHorizonCol, uSkyTint * uDayLum + uSunCol * mieGlow * 0.35, smoothstep(0.15, 0.85, v));
 
-    col = mix(lit, uHorizonCol, clamp(weatherHaze * 0.72 + lowMist * 0.88, 0.0, 1.0));
+    col = mix(lit, uHorizonCol, mix(uHazeMix, 1.0, max(fog, lowMist)));
 
     // Delicate slow-drifting horizontal silk-ribbon mountain/sea mist along the mid-lower waist:
     // two sheared periodic octaves pool in dark ravines while sunlit rocky crests pierce through
@@ -228,7 +240,7 @@ void main() {
     float silk2 = vhNoiseWrap(vec2(driftX2, v * 38.0 - silk1 * 0.9), 18.0);
     float ribbon = smoothstep(0.43, 0.79, silk1 * 0.58 + silk2 * 0.42) + smoothstep(0.58, 0.88, silk2) * 0.38;
     float valleyPool = 0.40 + 0.60 * (1.0 - smoothstep(0.26, 0.78, shapedLum));
-    float mistMood = clamp(0.26 + uWarmth * 0.44 + clamp((uFogDensity - 0.0014) * 85.0, 0.0, 0.48) + uGrey * 0.18, 0.20, 0.88);
+    float mistMood = clamp(0.26 + uWarmth * 0.44 + fog * 0.48 + uGrey * 0.18, 0.20, 0.88);
     float silkVeil = clamp(ribbon * waistBand * valleyPool * mistMood * 0.62, 0.0, 0.68);
     vec3 mistCol = uHorizonCol * (1.05 - uNight * 0.16)
       + uSunCol * (0.12 + 0.44 * mieGlow) * (0.22 + 0.78 * uWarmth) * (1.0 - uNight * 0.85) * (1.0 - uGrey * 0.55)
@@ -237,25 +249,21 @@ void main() {
 
     col = mix(col, skyMatch, highSky * 0.82);
 
-    // Bright sky pixels in the top band (v > 0.52 && lum > 0.62) feather cleanly into the live 3D Sky dome,
-    // while solid building/mountain silhouettes (lum < 0.65 in mid-band botEnd < v < topStart) reach full uOpacity!
+    // Let bright sky feather into the dome and ease dark silhouettes into their full opacity.
     float skyPixelSoft = 1.0 - smoothstep(0.52, 0.86, v) * smoothstep(0.62, 0.92, lum) * 0.54;
-    float solidMid = step(botEnd, v) * (1.0 - smoothstep(topStart - 0.02, topStart + 0.04, v)) * (1.0 - smoothstep(0.60, 0.68, lum));
+    float solidMid = smoothstep(botEnd - 0.06, botEnd + 0.08, v) * (1.0 - smoothstep(topStart - 0.02, topStart + 0.04, v)) * (1.0 - smoothstep(0.60, 0.68, lum));
     float baseAlpha = botAlpha * topAlpha * skyPixelSoft * uOpacity + silkVeil * botAlpha * topAlpha * 0.18;
     alpha = clamp(mix(baseAlpha, max(baseAlpha, uOpacity), solidMid), 0.0, 1.0);
-    // In dense storm fog, obscure distant silhouettes into opaque horizon fog rather than turning buildings translucent
-    float stormSoft = clamp((uFogDensity - 0.006) * 28.0, 0.0, 0.55);
-    col = mix(col, uHorizonCol, stormSoft * 0.78);
-    alpha *= 1.0 - stormSoft * (1.0 - solidMid * 0.85);
   }
 
+  alpha *= landward;
   if (alpha < 0.003) discard;
   gl_FragColor = vec4(col, alpha);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
 
-/* Multi-layer Atmospheric Vista Horizon Cylinder placed at ~920..1400 m behind 3D mountains.
+/* Multi-layer Atmospheric Vista Horizon Cylinder behind the 3D landscape.
    Never casts shadows, never participates in collisions or GTAO (`userData.ridge = true`,
    `userData.noAO = true`, `userData.noMerge = true`), and blends seamlessly between horizon
    fog below and the live Sky dome above across all times of day & weather presets. */
@@ -286,62 +294,39 @@ export function createVistaHorizon(spotId, opts = {}) {
     : backdropTexForSpot(spotId);
 
   const isArchVista = spotId === 'ditch' || spotId === 'harbor' || spotId === 'villa' || spotId === 'neighbor';
-  const layers = isArchVista
-    ? [
-        // Solid atmospheric-hazed skyline/horizon backdrop (opacity 1.0 so clouds never bleed through buildings)
-        {
-          r: outerRadius, h: outerHeight, y: yOffset,
-          repeatX: 6.0, azimShift: 0.0,
-          opacity: 1.0 * opacity, hazeMix: 0.24,
-          botF: botFeather, topF: topFeather, contrast: 1.08,
-          useTex: true, mistOnly: 0,
-          renderOrder: 0.2
-        },
-        // Pure low-waist waterline mist veil (never samples uMap — zero duplicate ghost buildings!)
-        {
-          r: innerRadius, h: innerHeight, y: yOffset - 8,
-          repeatX: 5.0, azimShift: 0.37,
-          opacity: 0.22 * opacity, hazeMix: 0.88,
-          botF: Math.min(0.24, botFeather), topF: 0.38, contrast: 0.90,
-          useTex: false, mistOnly: 1,
-          renderOrder: 0.4
-        }
-      ]
-    : [
-        // Solid outer panoramic mountain / alpine / coastal-cliff range (0.98 silhouette opacity)
-        {
-          r: outerRadius, h: outerHeight, y: yOffset,
-          repeatX: 6.0, azimShift: 0.0,
-          opacity: 0.98 * opacity, hazeMix: 0.26,
-          botF: botFeather, topF: topFeather, contrast: 1.08,
-          useTex: true, mistOnly: 0,
-          renderOrder: 0.2
-        },
-        // Subtle inner mist-veiled foothills ring (reduced 0.24 opacity + 0.76 hazeMix — no double-exposed cutout)
-        {
-          r: innerRadius, h: innerHeight, y: yOffset - 8,
-          repeatX: 5.0, azimShift: 0.37,
-          opacity: 0.24 * opacity, hazeMix: 0.76,
-          botF: Math.min(0.42, botFeather + 0.06), topF: Math.max(0.48, topFeather - 0.10), contrast: 0.86,
-          useTex: true, mistOnly: 0,
-          renderOrder: 0.4
-        }
-      ];
+  // Beyond the farthest ridge ring (3312 m at the ice spot), including the coast's offset.
+  // Scale height with radius to preserve the panorama's angle above the horizon.
+  const scale = spotId === 'ditch' || spotId === 'harbor' ? 1 : Math.max(1, 3500 / innerRadius);
+  const layers = [
+    {
+      r: outerRadius, h: outerHeight, y: yOffset,
+      opacity: (isArchVista ? 1.0 : 0.98) * opacity, hazeMix: isArchVista ? 0.24 : 0.26,
+      botF: botFeather, topF: topFeather, mistOnly: false, azimShift: 0.0,
+      renderOrder: 0.2
+    },
+    {
+      r: innerRadius, h: innerHeight, y: yOffset - 8,
+      opacity: 0.22 * opacity, hazeMix: 0.88,
+      botF: Math.min(0.24, botFeather), topF: 0.38, mistOnly: true, azimShift: 0.37,
+      renderOrder: 0.4
+    }
+  ];
 
   const texMats = [];
   for (const L of layers) {
-    const useTex = L.useTex !== false;
+    const useTex = !L.mistOnly;
     const uniforms = {
       uMap: { value: useTex && rec && rec.loaded ? rec.tex : fallback },
       uHasTex: { value: useTex && rec && rec.loaded ? 1 : 0 },
       uMistOnly: { value: L.mistOnly ? 1 : 0 },
-      uRepeatX: { value: L.repeatX },
+      uLandwardOnly: { value: spotId === 'coast' ? 1 : 0 },
+      uRepeatX: { value: 3 },
       uAzimShift: { value: L.azimShift },
       uOpacity: { value: L.opacity },
       uHazeMix: { value: L.hazeMix },
       uBotFeather: { value: L.botF },
       uTopFeather: { value: L.topF },
-      uContrast: { value: L.contrast },
+      uContrast: { value: 1.08 },
       uTime: VISTA_LIGHT.uTime,
       uSunDir: VISTA_LIGHT.uSunDir,
       uSunCol: VISTA_LIGHT.uSunCol,
@@ -351,7 +336,8 @@ export function createVistaHorizon(spotId, opts = {}) {
       uWarmth: VISTA_LIGHT.uWarmth,
       uNight: VISTA_LIGHT.uNight,
       uGrey: VISTA_LIGHT.uGrey,
-      uFogDensity: VISTA_LIGHT.uFogDensity
+      uFogDensity: VISTA_LIGHT.uFogDensity,
+      uFogFalloff: VISTA_LIGHT.uFogFalloff
     };
     const mat = new THREE.ShaderMaterial({
       uniforms,
@@ -365,8 +351,8 @@ export function createVistaHorizon(spotId, opts = {}) {
     });
     if (useTex) texMats.push(mat);
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(center[0], L.y, center[1]);
-    mesh.scale.set(L.r, L.h, L.r);
+    mesh.position.set(center[0], L.y * scale, center[1]);
+    mesh.scale.set(L.r * scale, L.h * scale, L.r * scale);
     mesh.castShadow = false;
     mesh.receiveShadow = false;
     mesh.frustumCulled = false;
@@ -1043,9 +1029,11 @@ export function createSky(scene, renderer) {
     if (state.fog) {
       VISTA_LIGHT.uHorizonCol.value.copy(state.fog.color);
       VISTA_LIGHT.uFogDensity.value = state.fog.near;
+      VISTA_LIGHT.uFogFalloff.value = state.fog.far;
     } else {
       VISTA_LIGHT.uHorizonCol.value.set(c.fog);
       VISTA_LIGHT.uFogDensity.value = c.fogD * w.fogMul;
+      VISTA_LIGHT.uFogFalloff.value = c.fogF * (w.fogFall || 1);
     }
     const lowSun = smoothstepJS(-4, 4, c.elev) * (1 - smoothstepJS(9, 24, c.elev));
     VISTA_LIGHT.uWarmth.value = clamp(lowSun * (1 - grey * 0.75), 0, 1);
