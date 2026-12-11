@@ -28,13 +28,13 @@ import {
 } from './profile_slimshi.js';
 import { sfx, setSound, initAudio } from './audio_slimshi.js';
 import { baitBucket, openBucket, openBaitShop, openRodShop, dexBaits } from './bait_slimshi.js';
-import { HINTS, URGENT, hintSteps, keyCaps } from './hints_slimshi.js';
+import { HINTS, URGENT, hintSteps, keyCaps, CALM_LINES } from './hints_slimshi.js';
 import { createFightHud } from './fighthud_slimshi.js';
 import { createCoach, COACH } from './coach_slimshi.js';
 import { createHudPods } from './hudpods_slimshi.js';
 import { createRail } from './rail_slimshi.js';
 import { installWayfindingSlimshi } from './wayfinding_slimshi.js';
-import { createLayout, rect, rectOf, gaps, centred, scanEdgeSlot, hudZoomOf, applyHudPos, pageCssZoomOf } from './layout_slimshi.js';
+import { createLayout, rect, rectOf, gaps, centred, scanEdgeSlot, hudZoomOf, applyHudPos, pageCssZoomOf, instrumentBaySlot, instrumentBayPip } from './layout_slimshi.js';
 import { createMobileRig } from './mobile_slimshi.js';
 import { createIzakaya } from './izakaya_slimshi.js';
 import { applySpotSlimAccent, renderSlimAccentPicker, createSlimTour, needsUnifiedSerifTitle } from './slimui_slimshi.js';
@@ -1332,6 +1332,9 @@ export function createUI(game, engine) {
   const flasherMiniBtn = h('button', { type: 'button', class: 'hud-pod-mini tiny-ok' });
   const flasherMiniLabel = h('div', { class: 'hud-pod-mini-label' });
   const flasher = h('div', { id: 'flasher', class: 'hidden' }, h('canvas', { width: 440, height: 440 }), flasherMiniBtn, flasherMiniLabel);
+  const insetMiniBtn = h('button', { type: 'button', class: 'hud-pod-mini tiny-ok' });
+  const insetMiniLabel = h('div', { class: 'hud-pod-mini-label' });
+  const inset = h('div', { id: 'inset', class: 'hidden' }, insetMiniBtn, insetMiniLabel);
   const toasts = h('div', { id: 'toasts' });
   const card = h('div', { id: 'card', class: 'paper' });
   if (GYOTAKU_PAPER_URL) {
@@ -1373,6 +1376,12 @@ export function createUI(game, engine) {
     e.stopPropagation();
     sfx.click();
     toggleHudFold('flasher');
+  });
+  insetMiniBtn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    sfx.click();
+    toggleHudFold('inset');
   });
   /* 钓况: today's conditions at this swim — a one-line strip that opens into a card */
   const cond = h('div', { id: 'cond', class: 'hidden', role: 'button', tabindex: 0, onclick: (e) => {
@@ -1559,7 +1568,7 @@ export function createUI(game, engine) {
       #hud.mobile-compact.portrait #fishbar .nm { font-size: 13.5px !important; gap: 4px !important; line-height: 1.05 !important; }
       #hud.mobile-compact.portrait #fishbar .bar { margin-top: 2px !important; height: 5px !important; }
       #hud.mobile-compact.portrait #fishbar .fb-stages { display: none !important; }
-      #hud.mobile-compact.portrait #fishbar .tag { margin-top: 2px !important; font-size: 10px !important; padding: 2px 6px !important; line-height: 1.15 !important; }
+      #hud.mobile-compact.portrait #fishbar .tag { margin-top: 2px !important; font-size: 12px !important; padding: 2px 6px !important; line-height: 1.15 !important; }
       #hud.mobile-compact.portrait #fight { padding: 5px 10px !important; gap: 5px !important; }
       #hud.mobile-compact.portrait.land-focus #fight .row.abrasion,
       #hud.mobile-compact.portrait.land-focus #fight .fh-abrasion,
@@ -1682,7 +1691,7 @@ export function createUI(game, engine) {
   // the bottom-centre stack: what the hands are doing now, then the hint under it
   const bc = h('div', { id: 'bc' }, flyMeter, raidHud, modechips, hint);
   put(tl, where, cond, chumChip);
-  hud.append(tl, ledger, rail.el, rail.more, railToggle, metabar.el, metabar.more, fishbar, F.edge, signal, pipLabel, fight, sonar, flasher, card, br, bc);
+  hud.append(tl, ledger, rail.el, rail.more, railToggle, metabar.el, metabar.more, fishbar, F.edge, signal, pipLabel, fight, sonar, flasher, inset, card, br, bc);
   root.append(hud, toasts);
   /* the first-time tutorials, one per method (coach_slimshi.js): a card that names the step and
      shows its keys, and a ring round the control or readout it is about */
@@ -1835,7 +1844,7 @@ export function createUI(game, engine) {
 
     const petDef = PET_COMPANIONS[getActivePetId()] || PET_COMPANIONS.shiba;
     const petOn = typeof isShorePetOn === 'function' ? isShorePetOn() : true;
-    const petPill = !tlFolded ? h('button', {
+    const petPill = h('button', {
       type: 'button',
       class: 'chip fida-wf-petpill',
       'data-wf-jump': 'pets',
@@ -1847,17 +1856,20 @@ export function createUI(game, engine) {
         if (ui.jumpTo) ui.jumpTo('pets');
         else ui.openPetWardrobe();
       }
-    }, zh
-      ? `🐾 ${petDef.zh}${petOn ? '陪钓' : '未出战'} ▸`
-      : `🐾 ${petDef.en}${petOn ? '' : ' off'} ▸`) : null;
+    }, tlFolded
+      ? (zh ? '🐾 萌宠' : '🐾 Pets')
+      : (zh
+        ? `🐾 ${petDef.zh}${petOn ? '陪钓' : '未出战'} ▸`
+        : `🐾 ${petDef.en}${petOn ? '' : ' off'} ▸`));
 
     put(where,
       h('div', { class: 'where-head' },
         h('div', { class: 'name' }, tlFolded ? `📍 ${swimName} · ${modeShort(game.modeId)}` : swimName),
+        petPill,
         tlFoldBtn),
       !tlFolded && h('div', { class: 'chips' },
         h('span', { class: 'chip clockchip', title: zh ? '钓场时刻（设置里可调一天时长）' : 'Time at the swim (day length in Settings)' }, clockText()),
-        petPill, methods, rig, neighborZoneChip, seaStationChip, seaZoneChip, tackleChip, pipChip, polarizedChip));
+        methods, rig, neighborZoneChip, seaStationChip, seaZoneChip, tackleChip, pipChip, polarizedChip));
     bumpHudGeom();
   }
 
@@ -1950,7 +1962,7 @@ export function createUI(game, engine) {
     run: () => openWealthHub({ ui, game, initialTab: 'all' })
   });
   rail.add({ id: 'chum', group: 'fish', order: 25, icon: ICON.chum, label: () => T().actions.chum, count: () => profile.chum || 0, showZero: true, run: () => { game.doChum(); renderLedger(); renderRail(); }, when: fishingNow });
-  rail.add({ id: 'blast', group: 'fish', order: 30, icon: ICON.boom, label: () => T().actions.dynamite, count: () => profile.dynamite || 0, showZero: true, muted: () => !(profile.dynamite > 0), run: () => { if (game.blast()) { renderRail(); renderLedger(); } } });
+  rail.add({ id: 'blast', group: 'grow', order: 3, icon: ICON.boom, label: () => T().actions.dynamite, count: () => profile.dynamite || 0, showZero: true, muted: () => !(profile.dynamite > 0), run: () => { if (game.blast()) { renderRail(); renderLedger(); } } });
 
   rail.add({
     id: 'aquarium',
@@ -2027,7 +2039,7 @@ export function createUI(game, engine) {
     group: 'sys',
     order: 8,
     icon: CONTROL_MODE_ICON_SVG,
-    label: () => (zhNow() ? `操控 · ${controlModeBadge()}` : `Controls · ${controlModeBadge()}`),
+    label: () => (zhNow() ? `操控` : `Controls`),
     run: () => openControlModeModal()
   });
   metabar.add({ id: 'map', group: 'sys', order: 10, icon: ICON.map, label: () => T().actions.map, run: () => ui.map() });
@@ -2062,25 +2074,16 @@ export function createUI(game, engine) {
     hint.className = '';
     if (!steps) return;
     const urgent = URGENT.has(key);
-    const touch = scheme === 'touch';
-    const W = root.clientWidth || engine.width;
-    // a touch screen has no keyboard: a step that is only keys it does not have would be a lie
-    const KEYBOARD_ONLY = /^(Wheel|C|R|T|B|V|Q|E)$/;
-    let use = touch ? steps.filter(([k]) => !k || !k.split(' ').every((x) => KEYBOARD_ONLY.test(x))) : steps.slice();
-    // the first steps are the ones the hand needs now; a small window keeps only those
-    const room = W < 420 ? 2 : W < 560 ? 3 : W < 900 ? 4 : 6;
-    if (use.length > room) use = use.slice(0, room);
-    if (!use.length) use = steps.slice(0, 1);
-    const row = h('div', { class: 'steps' }, ...use.map(([keys, words]) => h('span', { class: `step${keys ? '' : ' say'}` }, keys ? keyCaps(h, keys, lang, scheme) : null, h('span', { class: 'w' }, words))));
-    hint.append(row);
+    const calm = (CALM_LINES[lang] || CALM_LINES.zh)[key];
+    const line = calm || (steps[0] && steps[0][1]) || long;
+    const caps = steps[0] && steps[0][0] ? keyCaps(h, steps[0][0], lang, scheme) : null;
+    hint.append(h('div', { class: 'steps' }, h('span', { class: `step${caps ? '' : ' say'}` }, caps, h('span', { class: 'w' }, line))));
     profile.hintSeen = profile.hintSeen || {};
-    const seen = profile.hintSeen[key] || 0;
-    if (!urgent && W >= 560 && seen < TEACH_TIMES && long && HINTS[lang] && HINTS[lang][key]) hint.append(h('div', { class: 'long' }, long));
-    profile.hintSeen[key] = seen + 1; save();
+    profile.hintSeen[key] = (profile.hintSeen[key] || 0) + 1;
     hint.classList.add('show');
     if (urgent) hint.classList.add('urgent');
-    // a short pulse so a new instruction is noticed; restart the animation each time
-    hint.classList.remove('pulse'); void hint.offsetWidth; hint.classList.add('pulse');
+    void TEACH_TIMES;
+    void HINTS;
   }
   bus.on('hint', (key) => {
     if (key === hintKey) return;
@@ -2603,11 +2606,11 @@ export function createUI(game, engine) {
 .ctrlmode-row b{font-size:12px;color:#8a5a12;letter-spacing:.03em}
 .ctrlmode-row span{font-size:13px;line-height:1.55;color:#163d67}
 #ledger .it.coins.wealth-entry{position:relative;pointer-events:auto;cursor:pointer;padding-right:24px}
-#ledger .it.coins.wealth-entry .wealth-plus{position:absolute;right:6px;top:50%;transform:translateY(-50%);display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:#f3cf82;color:#191205;font:800 10px/1 var(--sans)}
+#ledger .it.coins.wealth-entry .wealth-plus{position:absolute;right:6px;top:50%;transform:translateY(-50%);display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:#f3cf82;color:#191205;font:800 12px/1 var(--sans)}
 #bc .modechips{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
 #bc .modechips.hidden{display:none!important}
 #bc .modechips .mchip{pointer-events:auto;border:1px solid rgba(22,77,130,.18);background:rgba(255,255,255,.78);color:#163d67;border-radius:999px;padding:5px 10px;font:700 11.5px/1.2 var(--serif);cursor:pointer}
-#bc.tight .modechips .mchip{padding:4px 8px;font-size:10.5px}
+#bc.tight .modechips .mchip{padding:4px 8px;font-size:12px}
 @media (max-width:680px){
   .ctrlmode-row{grid-template-columns:1fr}
 }
@@ -4481,24 +4484,19 @@ export function createUI(game, engine) {
       }
       return { x: c.pad, y: c.H - c.pad - hh };
     }] });
-  // the offshore sonar: console-right beside the dock when clear, or edge-scanned away from PiP on phones
-  layout.add({ el: sonar, rank: () => -2, when: () => !sonar.classList.contains('hidden'),
+  const bayPlace = (c, w, hh) => {
+    const bay = instrumentBaySlot(c.W, c.H, { touch: mobRig.isActive() });
+    return { x: bay.left, y: bay.top };
+  };
+  // SW v27: sonar / flasher / inset all pin to the calm bottom-left instrument bay
+  layout.add({ el: sonar, rank: () => -4, pinned: true, when: () => !sonar.classList.contains('hidden'),
     manual: (c, el) => mobRig.manualRect ? mobRig.manualRect('sonar', c, el) : null,
-    places: [
-      (c, w, hh) => (!portraitNow() ? { x: Math.max(c.pad, c.W - c.pad - c.railW - w), y: Math.max(below(c), Math.round((c.H - hh) * 0.5)) } : null),
-      (c, w, hh, tk) => scanEdgeSlot(c, w, hh, tk.concat(c.crit), { preferRight: true, yMin: below(c), yMax: c.H - c.pad }),
-      (c, w, hh, tk) => scanEdgeSlot(c, w, hh, tk.concat(c.crit), { preferRight: false, yMin: below(c), yMax: c.H - c.pad }),
-      scanSide(false), scanSide(true), scanCentred
-    ] });
-  // the ice flasher: bottom left, else beside the instrument card, else down either side
-  layout.add({ el: flasher, rank: () => 4, manual: (c, el) => mobRig.manualRect ? mobRig.manualRect('flasher', c, el) : null, places: [
-    (c, w, hh, tk) => { const r = rect(c.pad, c.H - c.pad - hh, w, hh); return !tk.concat(c.crit).some((o) => overlaps(r, o)) ? { x: r.x, y: r.y } : null; },
-    (c, w, hh, tk) => { const p = besideNamed('fight')(c, w, hh, tk); if (!p) return null; const r = rect(p.x, p.y, w, hh); return p.x + w <= c.W - c.pad && !tk.concat(c.crit).some((o) => overlaps(r, o)) ? p : null; },
-    (c, w, hh, tk) => { const r = rect(c.pad, c.tlB + 10, w, hh); return !tk.concat(c.crit).some((o) => overlaps(r, o)) ? { x: r.x, y: r.y } : null; },
-    scanSide(true), scanSide(false),
-    (c, w, hh, tk) => scanEdgeSlot(c, w, hh, tk.concat(c.crit), { preferRight: true, yMin: c.pad, yMax: c.H - c.pad, step: 6 }),
-    (c, w, hh, tk) => scanEdgeSlot(c, w, hh, tk.concat(c.crit), { preferRight: false, yMin: c.pad, yMax: c.H - c.pad, step: 6 }),
-    scanCentred] });
+    places: [bayPlace] });
+  layout.add({ el: flasher, rank: () => -4, pinned: true, when: () => !flasher.classList.contains('hidden'),
+    manual: (c, el) => mobRig.manualRect ? mobRig.manualRect('flasher', c, el) : null,
+    places: [bayPlace] });
+  layout.add({ el: inset, rank: () => -5, pinned: true, when: () => !inset.classList.contains('hidden'),
+    places: [bayPlace] });
   // the tutorial card: bottom left, else under the name, else anywhere clear
   layout.add({ el: coach.card, rank: () => 3,
     // on a narrow or portrait window keep width nimble so it fits cleanly beside target/docks
@@ -4521,39 +4519,24 @@ export function createUI(game, engine) {
     (c, w, hh, tk) => { const obs = tk.concat(c.crit); for (let y = c.pad; y <= c.H - c.pad - hh; y += 6) { const q = centred(c, y, w, hh, obs); if (q) return q; } return null; },
     (c, w, hh, tk) => centred(c, below(c), w, hh, tk.concat(c.crit)),
     scanCentred] });
-  /* the hint stack: the free stretch along the bottom nearest the middle, as wide as that
-     stretch allows; if the fish is down there, the top of the screen under the corners */
-  layout.add({ el: bc, rank: () => (!portraitNow() && !hud.classList.contains('mobile-compact') && (root.clientHeight || engine.height) >= 560 ? -3 : 2), when: () => !!(hint.firstChild || !modechips.classList.contains('hidden') || flyMeter.classList.contains('on')),
-    fit: (c, el, tk) => {
-      // as wide as the widest free stretch among the bands it is about to try, so that it
-      // always fits one of them rather than ending up over the corners
-      const obs = tk.concat(c.crit);
-      const hh = Math.max(44, el.offsetHeight);
-      const b2 = tk.find((r) => r.id === 'br' || r.id === 'fight');
-      let g = 0;
-      for (const y of [c.H - c.pad - hh, b2 ? b2.y - hh - 8 : 0, below(c)]) {
-        if (y <= 0) continue;
-        g = Math.max(g, gaps(c, y, y + hh, obs).map(([a2, b3]) => b3 - a2).sort((a2, b3) => b3 - a2)[0] || 0);
+  layout.add({ el: bc, rank: () => -3, pinned: true, when: () => !!(hint.firstChild || !modechips.classList.contains('hidden') || flyMeter.classList.contains('on')),
+    fit: (c, el) => {
+      if (!el.classList.contains('tight')) el.classList.add('tight');
+      const railReserve = hud.classList.contains('mobile-compact') ? 0 : 88;
+      const w = Math.round(Math.min(480, Math.max(220, c.W - 2 * c.pad - railReserve)));
+      if (el._mw !== w) {
+        el.style.width = `${w}px`;
+        el.style.maxWidth = `${w}px`;
+        el._mw = w;
       }
-      // with no stretch wide enough anywhere (or on compact short-landscape phones), cut to first step
-      const wantTight = g < 170 || (mobRig.isActive() && (c.W < 440 || c.H <= 500));
-      if (el.classList.contains('tight') !== wantTight) el.classList.toggle('tight', wantTight);
-      const maxAllow = wantTight && c.H <= 500 && mobRig.isActive() ? Math.min(300, Math.max(g - 16, 150)) : 680;
-      const w = Math.round(Math.min(maxAllow, c.W - 2 * c.pad - (hud.classList.contains('mobile-compact') ? 0 : c.railW), Math.max(g - 8, 150)));
-      if (el._mw !== w) { el.style.maxWidth = `${w}px`; el._mw = w; }
     },
     places: [
-      (c, w, hh, tk) => centred(c, c.H - c.pad - hh, w, hh, tk.concat(c.crit)),
-      // on a phone the buttons are in the bottom corner: the line sits just above them
-      (c, w, hh, tk) => { const b2 = tk.find((r) => r.id === 'br' || r.id === 'fight'); return b2 ? centred(c, b2.y - hh - 8, w, hh, tk.concat(c.crit)) : null; },
-      (c, w, hh, tk) => centred(c, below(c), w, hh, tk.concat(c.crit)),
-      (c, w, hh, tk) => { const fb = tk.find((r) => r.id === 'fishbar'); return fb ? centred(c, fb.b + 10, w, hh, tk.concat(c.crit)) : null; },
-      scanCentred,
-      (c, w, hh, tk) => scanEdgeSlot(c, w, hh, tk.concat(c.crit), { preferRight: false, yMin: c.pad, yMax: c.H - c.pad, step: 6 }),
-      (c, w, hh, tk) => scanEdgeSlot(c, w, hh, tk.concat(c.crit), { preferRight: true, yMin: c.pad, yMax: c.H - c.pad, step: 6 }),
-      (c, w, hh, tk) => { const f = tk.find((r) => r.id === 'fight'); const x = c.pad, y = f ? f.y - hh - 8 : c.H - c.pad - hh; return !tk.concat(c.crit).some((o) => overlaps(rect(x, y, w, hh), o)) ? { x, y } : null; },
-      (c, w, hh, tk) => { const x = Math.max(c.pad, c.W - c.pad - c.railW - w), y = c.H - c.pad - hh; return !tk.concat(c.crit).some((o) => overlaps(rect(x, y, w, hh), o)) ? { x, y } : null; },
-      (c, w, hh, tk) => { const b2 = tk.find((r) => r.id === 'br' || r.id === 'fight'); return { x: Math.max(c.pad, (c.W - w) / 2), y: b2 ? Math.max(c.pad, b2.y - hh - 8) : c.H - c.pad - hh }; }] });
+      (c, w, hh) => {
+        const touch = mobRig.isActive();
+        const y = touch ? Math.max(c.pad, c.H - c.pad - hh - 88) : (c.H - c.pad - hh);
+        return { x: Math.round((c.W - w) * 0.5), y };
+      }
+    ] });
   // toasts: under the top furniture (and under the fish bar when that is up), strictly avoiding PiP & target
   layout.add({ el: toasts, rank: () => 5, when: () => toasts.children.length > 0 && !hud.classList.contains('fighting'),
     fit: (c, el) => {
@@ -4727,25 +4710,10 @@ export function createUI(game, engine) {
     if (pip && playing) {
       const cx = pip.center[0] * W, cy = (1 - pip.center[1]) * H, r = pip.radius * H;
       pipC = { cx, cy, r };
-      const sw = signal._sw || (signal._sw = signal.offsetWidth || 200);
-      const plTop = cy + r + 8;
-      if (pipLabel._lx == null || Math.abs(pipLabel._lx - cx) > 0.25) { pipLabel.style.left = `${cx}px`; pipLabel._lx = cx; }
-      if (pipLabel._ly == null || Math.abs(pipLabel._ly - plTop) > 0.25) { pipLabel.style.top = `${plTop}px`; pipLabel._ly = plTop; }
-      if (pipLabel._op !== 1) { pipLabel.style.opacity = 1; pipLabel._op = 1; }
-      const PIPL = { float: ['漂相', 'Float'], lure: ['水下镜头', 'Lure cam'], fly: ['飞蝇', 'The fly'], hole: ['冰洞', 'Under the ice'], live: ['活饵', 'Live bait'] };
-      const pl = PIPL[pip.label] || PIPL.lure;
-      let extra = '';
-      if (pip.label === 'float' && m && m.visibleSegs != null) extra = `<b>${T().floatSegs(m.visibleSegs)}</b>`;
-      if (pip.label === 'fly' && m && m.drag != null) extra = `<b class="${m.drag > 0.55 ? 'bad' : ''}">${m.drag > 0.55 ? (zh ? '拖漂' : 'Dragging') : m.drag > 0.2 ? (zh ? '快拖了' : 'Drag coming') : (zh ? '自然漂' : 'Drag-free')}</b>`;
-      const html = `${zh ? pl[0] : pl[1]}${extra}`;
-      if (pipLabel._h !== html) { pipLabel.innerHTML = html; pipLabel._h = html; bumpHudGeom(); }
-      const sx = portrait ? cx : Math.max(sw / 2 + 12, cx - r - 24 - sw / 2);
-      const sy = portrait ? cy + r + 64 : cy;
-      if (signal._sx == null || Math.abs(signal._sx - sx) > 0.25) { signal.style.left = `${sx}px`; signal._sx = sx; }
-      if (signal._sy == null || Math.abs(signal._sy - sy) > 0.25) { signal.style.top = `${sy}px`; signal._sy = sy; }
-    } else {
-      if (pipLabel._op !== 0) { pipLabel.style.opacity = 0; pipLabel._op = 0; }
-      const sx = W * 0.5, sy = H * 0.28;
+    }
+    if (pipLabel._op !== 0) { pipLabel.style.opacity = 0; pipLabel._op = 0; }
+    {
+      const sx = W * 0.5, sy = Math.max(48, H * 0.18);
       if (signal._sx == null || Math.abs(signal._sx - sx) > 0.25) { signal.style.left = `${sx}px`; signal._sx = sx; }
       if (signal._sy == null || Math.abs(signal._sy - sy) > 0.25) { signal.style.top = `${sy}px`; signal._sy = sy; }
     }
@@ -4998,38 +4966,34 @@ export function createUI(game, engine) {
       flasherMiniLabel.textContent = flBadge;
     }
 
-    if (hud.classList.contains('dim')) return;
-    /* ---- placing: the play first, then the corners, the dock, and the movable pieces ---- */
-    // the play: the inset, the target (the float, lure or fish) and, softly, the line to it
-    const crit = [], soft = [];
-    let targetR = null;
-    if (pipC) crit.push(rect(pipC.cx - pipC.r - 4, pipC.cy - pipC.r - 4, pipC.r * 2 + 8, pipC.r * 2 + 8));
-    if (playing && m && game.camera) {
-      const p = m.fight && m.fishPos ? m.fishPos : (m.floatPos || m.lurePos || (m.baitPos && m.baitPos()));
-      if (p && p.isVector3) {
-        const q = V1.copy(p).project(game.camera);
-        if (q.z < 1 && Math.abs(q.x) < 1.1 && Math.abs(q.y) < 1.1) {
-          const x = (q.x + 1) / 2 * W, y = (1 - q.y) / 2 * H, s = Math.max(48, H * 0.085);
-          targetR = rect(x - s, y - s, 2 * s, 2 * s);
-          crit.push(targetR);
-          const tip = (m.rod && m.rod.tipPos) || m.tipPos;
-          if (tip && tip.isVector3) {
-            const a = V2.copy(tip).project(game.camera);
-            if (a.z < 1) {
-              const ax = (a.x + 1) / 2 * W, ay = (1 - a.y) / 2 * H;
-              const n = Math.min(40, Math.ceil(Math.hypot(ax - x, ay - y) / 34));
-              for (let i = 1; i < n; i++) {
-                const px = ax + (x - ax) * i / n, py = ay + (y - ay) * i / n;
-                if (px > -12 && px < W + 12 && py > -12 && py < H + 12) soft.push(rect(px - 12, py - 12, 24, 24));
-              }
-            }
-          }
-        }
-      }
+    const sonarLive = !!(sea && !sonar.classList.contains('hidden') && !sonarFolded);
+    const flasherLive = !!(ice && !flasherFolded);
+    const insetFolded = hudPods.isFolded('inset', { W, H, playing, fighting: fightingNow });
+    let pipLive = false;
+    try {
+      pipLive = !!(playing && game.pipOn !== false && m && typeof m.pipInfo === 'function' && m.pipInfo());
+    } catch (_) { pipLive = false; }
+    const insetWanted = !!(pipLive && !sonarLive && !flasherLive);
+    setCls(inset, 'hidden', !insetWanted);
+    inset.classList.toggle('pod-minimized', !!(insetWanted && insetFolded));
+    if (insetWanted) {
+      const PIPL = { float: ['漂相', 'Float'], lure: ['水下镜头', 'Lure cam'], fly: ['飞蝇', 'The fly'], hole: ['冰洞', 'Under the ice'], live: ['活饵', 'Live bait'] };
+      const pl = PIPL[(pip && pip.label) || (m && m.pipInfo && (m.pipInfo() || {}).label)] || PIPL.float;
+      const insetBadge = `${zh ? pl[0] : pl[1]}${insetFolded ? ` ${zh ? '[展开+]' : '[Expand+]'}` : ''}`;
+      insetMiniBtn.textContent = insetFolded ? (zh ? '展开+' : 'Expand+') : '−';
+      insetMiniLabel.textContent = insetBadge;
     }
+    game._calmPipFolded = !!(insetFolded || !insetWanted);
+
+    if (hud.classList.contains('dim')) return;
+    /* ---- placing: static perimeter docks. Play geometry is never an obstacle, so HUD
+       pods never hop or lerp away from the bobber / fish (anti-vertigo). ---- */
+    const crit = [];
+    const soft = [];
+    const targetR = null;
     const pad = narrow ? 10 : 16;
     const toCss = (px) => Math.round(px / Math.max(hudScale * pageCssZoomOf(), 0.2));
-    const dockRoom = Math.round(W - pad - (pipC ? Math.min(W, pipC.cx + pipC.r + 10) : 0));
+    const dockRoom = Math.round(W - pad);
 
     // Check delayed hysteresis timers before deciding whether cached HUD geometry is still valid
     {
@@ -5050,9 +5014,9 @@ export function createUI(game, engine) {
       }
     }
 
-    const pipQX = pipC ? Math.round(pipC.cx / 8) : -1;
-    const pipQY = pipC ? Math.round(pipC.cy / 8) : -1;
-    const pipQR = pipC ? Math.round(pipC.r / 8) : 0;
+    const pipQX = 0;
+    const pipQY = 0;
+    const pipQR = 0;
     const railTiny = rail.el.classList.contains('tiny');
     const railPeek = rail.el.classList.contains('rail-peek');
     const devChipEl = document.getElementById('devchip');
@@ -5080,12 +5044,17 @@ export function createUI(game, engine) {
     if (moreOpen || hudGeomCache.key !== hudKey) {
       // Cache miss (resize / mode / fighting / 8px PiP step / content update): measure & write once
       setCls(ledger, 'row', narrow);
-      const lr = ledger.getBoundingClientRect();
-      metabar.fit(Math.round((narrow || portrait ? W - 2 * pad : Math.min(W * 0.58, W - 2 * pad)) / Math.max(0.72, hudScale)));
-      const mbTop = Math.round(lr.bottom + (narrow ? 16 : 22));
+      const rowH = touchNow ? 40 : 32;
+      const stackTopRight = !!(narrow || portrait || W < 700 || H >= 580);
+      metabar.fit(Math.round((narrow || portrait ? Math.min(W * 0.48, W - 2 * pad) : Math.min(W * 0.42, W - 2 * pad - 220)) / Math.max(0.72, hudScale)));
+      const mbTop = stackTopRight ? (pad + rowH + 10) : pad;
+      const mbRight = stackTopRight ? pad : (pad + (H <= 560 ? 168 : 276));
       if (metabar._top !== mbTop) { metabar.el.style.top = `${toCss(mbTop)}px`; metabar._top = mbTop; }
+      if (metabar._right !== mbRight) { metabar.el.style.right = `${toCss(mbRight)}px`; metabar._right = mbRight; }
+      const ledgerRight = pad;
+      if (ledger._right !== ledgerRight) { ledger.style.right = `${toCss(ledgerRight)}px`; ledger._right = ledgerRight; }
       const mbOn = vis(metabar.el) && metabar.el.offsetWidth > 2;
-      const mbr = mbOn ? rectOf(metabar.el) : rect(W - pad, lr.bottom, 0, 0);
+      const mbr = mbOn ? rectOf(metabar.el) : rect(W - pad, mbTop, 0, 0);
 
       const railRectBase = rectOf(rail.el);
       if (!rail.el.classList.contains('tiny')) rail._wideW = railRectBase.r - railRectBase.x;
@@ -5094,9 +5063,12 @@ export function createUI(game, engine) {
       const railRectNow = rectOf(rail.el);
       const railW = Math.max(56, railRectNow.r - railRectNow.x) + 10;
 
-      const tlTop2 = narrow || portrait ? Math.round(mbr.b + 12) : pad;
+      const tlTop2 = pad;
       if (tl._top !== tlTop2) { tl.style.top = `${toCss(tlTop2)}px`; tl._top = tlTop2; }
-      const tlMax = Math.round(narrow ? W - 2 * pad - railW : Math.max(220, W - Math.max(lr.width, mbr.r - mbr.x) - 3 * pad - 12));
+      const ledgerReserve = Math.min(240, Math.max(mbr.r - mbr.x, 160));
+      const tlMax = Math.round(narrow || portrait
+        ? Math.min(152, W * 0.40)
+        : (H <= 560 ? Math.min(168, W * 0.20) : Math.max(200, W - ledgerReserve - 3 * pad - 12)));
       const tlScaledMax = Math.round(tlMax / Math.max(0.72, hudScale));
       if (tl._mw !== tlScaledMax) { tl.style.maxWidth = `${tlScaledMax}px`; tl._mw = tlScaledMax; }
 
@@ -5111,17 +5083,13 @@ export function createUI(game, engine) {
         }
       }
 
-      const bandTop = Math.round(mbr.b + 12);
+      const bandTop = Math.round((mbOn ? mbr.b : (mbTop + rowH)) + 8);
       const mobObs = mobRig.obstacles(rect);
       const mobR = mobObs.find((o) => o.id === 'br');
       const safeB = touchNow ? mobRig.insets().bottom : 0;
-      const sr = vis(sonar) ? rectOf(sonar) : null;
-      const railLeft = W - 12 - (railRectNow.r - railRectNow.x);
-      const bandBot = Math.round(Math.min(mobR ? mobR.y - 12 : H - pad - safeB - (touchNow ? 96 : 100) - 14, sr && sr.r > railLeft + 2 ? sr.y - 12 : 1e4));
+      const bandBot = Math.round(mobR ? mobR.y - 12 : H - pad - safeB - (touchNow ? 96 : 100) - 14);
       rail.fit(Math.max(60, bandBot - bandTop) / Math.max(0.72, hudScale));
-      const railRectFit = rectOf(rail.el);
-      const rh = Math.max(0, railRectFit.b - railRectFit.y);
-      const rtop = Math.round(bandTop + Math.max(0, (bandBot - bandTop - rh) / 2));
+      const rtop = bandTop;
       if (rail._top !== rtop) { rail.el.style.top = `${toCss(rtop)}px`; rail._top = rtop; }
 
       for (const d of [rail, metabar]) {
@@ -5199,44 +5167,10 @@ export function createUI(game, engine) {
       railW: hudGeomCache.railW
     };
     layout.solve(dt, ctx);
-    {
-      const podEls = [tl, ledger, metabar.el, rail.el, fishbar, bc, sonar];
-      const boxes = [];
-      for (const el of podEls) {
-        if (!vis(el)) continue;
-        const r = el.getBoundingClientRect();
-        if (r.width < 2 || r.height < 2) continue;
-        boxes.push({ el, x: r.left, y: r.top, r: r.right, b: r.bottom, id: el.id });
-      }
-      const hit = (a, b) => Math.min(a.r, b.r) - Math.max(a.x, b.x) > 2 && Math.min(a.b, b.b) - Math.max(a.y, b.y) > 2;
-      const boxOf = (id) => boxes.find((b) => b.id === id);
-      const tlB = boxOf('tl'), fb = boxOf('fishbar'), ld = boxOf('ledger'), mb = boxOf('metabar'), rl = boxOf('rail'), bcB = boxOf('bc');
-      if (fb && tlB && hit(fb, tlB)) {
-        applyHudPos(fishbar, null, tlB.b + 10);
-      }
-      if (mb && ld && hit(mb, ld)) {
-        applyHudPos(metabar.el, null, ld.b + 12);
-      }
-      if (rl && mb && hit(rl, mb)) {
-        applyHudPos(rail.el, null, mb.b + 10);
-      }
-      let bcHide = false;
-      if (bcB) {
-        for (const other of boxes) {
-          if (other.el === bc) continue;
-          if (hit(bcB, other)) { bcHide = true; break; }
-        }
-      }
-      setCls(bc, 'hud-overlap-hide', bcHide);
-    }
-    // the inset's caption gives way to the float itself, and to anything the layout had to
-    // put on top of it
-    if (pipRect) {
-      const hits = (o) => o && pipRect.x < o.r && pipRect.r > o.x && pipRect.y < o.b && pipRect.b > o.y;
-      setCls(pipLabel, 'shy', hits(targetR) || layout.pieces.some((p) => p.rect && hits(p.rect)));
-    } else {
-      setCls(pipLabel, 'shy', false);
-    }
+    setCls(bc, 'hud-overlap-hide', false);
+    setCls(pipLabel, 'shy', true);
+    void pipRect;
+    void targetR;
     // the tutorial's ring round the thing the step is about
     coach.update(dt, W, H, (sel) => {
       if (sel === 'pip') return pipC ? { x: pipC.cx - pipC.r, y: pipC.cy - pipC.r, w: pipC.r * 2, h: pipC.r * 2 } : null;
@@ -5264,7 +5198,7 @@ export function createUI(game, engine) {
     c.fillStyle = bez; c.beginPath(); c.arc(cx, cy, 218, 0, Math.PI * 2); c.fill();
     c.fillStyle = '#050607'; c.beginPath(); c.arc(cx, cy, 178, 0, Math.PI * 2); c.fill();
     // scale
-    c.strokeStyle = 'rgba(220,230,220,.55)'; c.fillStyle = 'rgba(220,230,220,.75)'; c.font = '600 18px "Inter", "Noto Serif SC", ui-monospace, Menlo, monospace'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.strokeStyle = 'rgba(220,230,220,.55)'; c.fillStyle = 'rgba(220,230,220,.75)'; c.font = '600 14px "Inter", "Noto Serif SC", ui-monospace, Menlo, monospace'; c.textAlign = 'center'; c.textBaseline = 'middle';
     const step = fl.maxD <= 6 ? 1 : fl.maxD <= 12 ? 2 : 3;
     for (let d = 0; d <= fl.maxD + 0.01; d += step / 2) {
       const a = ang(d), major = Math.abs(d / step - Math.round(d / step)) < 0.01;
@@ -5275,23 +5209,20 @@ export function createUI(game, engine) {
     // echoes
     const band = (d, w, col, strength) => {
       const a = ang(d), half = Math.max(0.012, (w / fl.maxD) * span * 0.5);
-      c.strokeStyle = col; c.globalAlpha = 0.65 + Math.random() * 0.35 * strength;
+      c.strokeStyle = col; c.globalAlpha = 0.55 + 0.35 * strength;
       c.lineWidth = 22; c.beginPath(); c.arc(cx, cy, 128, a - half, a + half); c.stroke();
       c.globalAlpha = 1;
     };
-    const flick = () => Math.random() * 0.15;
-    band(0.05, 0.35 + flick(), '#ff3a2a', 1);                              // the ice
-    band(fl.bottom, 0.55 + flick(), '#ff3a2a', 1);                         // the bottom
+    band(0.05, 0.35, '#ff3a2a', 1);
+    band(fl.bottom, 0.55, '#ff3a2a', 1);
     band(fl.bottom + 0.35, 0.3, '#ffd23a', 0.6);
     band(fl.bottom + 0.65, 0.25, '#3aff6a', 0.4);
     for (const f of fl.fish) {
       const st = f.near * (0.5 + f.s * 0.5);
       const col = st > 0.66 ? '#ff3a2a' : st > 0.33 ? '#ffd23a' : '#3aff6a';
-      if (Math.random() < 0.15 + st) band(f.d, 0.15 + f.s * 0.35 * f.near, col, st);
+      band(f.d, 0.15 + f.s * 0.35 * f.near, col, st);
     }
     if (fl.jig >= 0) band(fl.jig, 0.08, '#ff6a3a', 0.8);
-    // noise speckle
-    for (let i = 0; i < 6; i++) band(Math.random() * fl.maxD, 0.05, '#2aa84a', 0.2);
     // readout + intuitive merge-lock / bite cue inside the circular flasher hub
     const zh = zhNow();
     c.fillStyle = fl.bite ? '#2a1210' : fl.mergeLock ? '#0d261a' : '#0d1a10';
@@ -5299,7 +5230,7 @@ export function createUI(game, engine) {
     c.strokeStyle = fl.bite ? '#ff6448' : fl.mergeLock ? '#5ef2a8' : '#2a3a2a';
     c.lineWidth = (fl.bite || fl.mergeLock) ? 3 : 2;
     c.strokeRect(cx - 72, cy - 36, 144, 72);
-    c.fillStyle = '#9cff8a'; c.font = '700 26px "Inter", "Noto Serif SC", ui-monospace, Menlo, monospace';
+    c.fillStyle = '#9cff8a'; c.font = '700 16px "Inter", "Noto Serif SC", ui-monospace, Menlo, monospace';
     c.fillText(`${fl.bottom.toFixed(1)}m`, cx, cy - 12);
     c.font = '600 13px "Inter", "Noto Serif SC", "Songti SC", "PingFang SC", "Microsoft YaHei", serif'; c.fillStyle = '#ffd278';
     c.fillText(fl.jig >= 0 ? `${zh ? '饵深' : 'JIG'} ${fl.jig.toFixed(1)}m` : (zh ? '水深' : 'DEPTH'), cx, cy + 8);

@@ -2,7 +2,7 @@ import { clamp } from './core_slimshi.js';
 
 const HUD_SCALE_MIN = 0.8;
 const HUD_SCALE_MAX = 1.2;
-const FOLD_KEYS = ['tl', 'rail', 'cruise', 'sonar', 'flasher'];
+const FOLD_KEYS = ['tl', 'rail', 'cruise', 'sonar', 'flasher', 'inset'];
 
 function numScale(value) {
   if (value === 'auto' || value == null) return 'auto';
@@ -62,16 +62,16 @@ export function createHudPods({ profile, save }) {
   const railAutoFold = (ctx = {}) => !!(ctx.playing && (ctx.fighting || ctx.W <= 560 || ctx.H <= 520));
 
   const defaultFold = (key, ctx = {}) => {
-    const portrait = ctx.W < ctx.H;
-    if (key === 'tl') return !!(portrait || ctx.H < 700 || ctx.W < 900);
-    if (key === 'cruise') return !!(ctx.H < 820 || ctx.W < 1280);
-    if (key === 'rail') return !!(ctx.H < 780 || ctx.W < 1200);
-    if (key === 'sonar' || key === 'flasher') return !!(ctx.H < 680 || ctx.W < 1000);
+    if (key === 'tl') return true;
+    if (key === 'cruise') return true;
+    if (key === 'rail') return true;
+    if (key === 'sonar' || key === 'flasher' || key === 'inset') return false;
+    void ctx;
     return false;
   };
 
   const isFolded = (key, ctx = {}) => {
-    if (transient.zen && (key === 'tl' || key === 'rail' || key === 'cruise' || key === 'sonar' || key === 'flasher')) {
+    if (transient.zen && (key === 'tl' || key === 'rail' || key === 'cruise' || key === 'sonar' || key === 'flasher' || key === 'inset')) {
       return true;
     }
     if (key === 'rail') {

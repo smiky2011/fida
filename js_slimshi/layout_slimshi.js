@@ -37,6 +37,46 @@ export const applyHudPos = (el, x, y, w, z) => {
   if (w != null && w >= 0) el.style.width = `${Math.round(w / zoom)}px`;
   return zoom;
 };
+
+/* Calm SW v27 instrument bay: a single deterministic bottom-left (or touch
+   top-left-secondary) slot shared by #inset, #sonar and #flasher. Never chases
+   the projected bobber / fish, never spring-lerps. */
+export function instrumentBaySlot(W, H, { touch = false } = {}) {
+  const portrait = W < H;
+  const compact = !!(touch || W < 900 || H < 560);
+  const pad = compact ? 10 : 16;
+  const size = compact ? 112 : 136;
+  const left = pad;
+  const bcReserve = compact ? 38 : 40;
+  let top;
+  if (touch) {
+    /* Below the compact #tl / #fishbar strip; never over #mob-left at bottom-left. */
+    top = pad + (portrait ? 120 : 52);
+  } else {
+    top = H - pad - size - bcReserve;
+  }
+  top = Math.max(pad, Math.min(top, Math.max(pad, H - pad - size - (touch ? 0 : bcReserve))));
+  return {
+    pad,
+    size,
+    left,
+    top,
+    cx: left + size * 0.5,
+    cy: top + size * 0.5,
+    rPx: size * 0.5
+  };
+}
+
+export function instrumentBayPip(W, H, opts) {
+  const s = instrumentBaySlot(W, H, opts);
+  const safeW = Math.max(1, W);
+  const safeH = Math.max(1, H);
+  return {
+    ...s,
+    center: [s.cx / safeW, 1 - s.cy / safeH],
+    radius: s.rPx / safeH
+  };
+}
 export const rectOf = (el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, r: r.right, b: r.bottom, id: el && el.id }; };
 const hit = (a, b, m = 0) => a.x < b.r + m && a.r > b.x - m && a.y < b.b + m && a.b > b.y - m;
 const hitsAny = (a, list, m = 0) => list.some((b) => hit(a, b, m));
@@ -94,93 +134,37 @@ export function createLayout() {
     const hudEl = el.parentElement;
     const mobCompact = !!(hudEl && hudEl.classList.contains('mobile-compact'));
     const portrait = ctx.W < ctx.H;
-    const pinKey = `${ctx.W}|${ctx.H}|${ctx.pad}|${mobCompact ? 1 : 0}|${portrait ? 1 : 0}|${el.classList.contains('cruise-folded') ? 1 : 0}|${el.classList.contains('controls-only') ? 1 : 0}|${hudZoomOf(el).toFixed(3)}|${ctx.taken.map((o) => `${Math.round(o.x)}:${Math.round(o.b)}`).join(',')}`;
-    let x, y, w;
+    const cruiseFolded = el.classList.contains('cruise-folded');
+    const controlsOnly = el.classList.contains('controls-only');
+    const pinKey = `${ctx.W}|${ctx.H}|${ctx.pad}|${mobCompact ? 1 : 0}|${portrait ? 1 : 0}|${cruiseFolded ? 1 : 0}|${controlsOnly ? 1 : 0}|${hudZoomOf(el).toFixed(3)}`;
     if (p._pinKey === pinKey && p._pinW > 0) {
-      x = p._pinX; y = p._pinY; w = p._pinW;
-    } else {
-
-    const topY = (!portrait && ctx.W >= 900) ? Math.max(ctx.pad, 14) : ctx.pad;
-    const desiredW = ctx.W >= 1800
-      ? 648
+      return { x: p._pinX, y: p._pinY, w: p._pinW, mobCompact };
+    }
+    const desiredW = cruiseFolded
+      ? (ctx.H < 560 ? 156 : ctx.W >= 1280 ? 300 : ctx.W >= 900 ? 280 : 230)
       : ctx.W >= 1280
-        ? 584
+        ? 520
         : ctx.W >= 900
-          ? 496
+          ? 440
           : portrait
-            ? Math.min(ctx.W >= 600 ? 480 : 372, ctx.W - 2 * ctx.pad)
-            : Math.min(416, ctx.W - 2 * ctx.pad);
-
-    let leftLim = ctx.pad;
-    let rightLim = ctx.W - ctx.pad;
-    let staticBottom = topY;
-    for (let i = 0; i < ctx.taken.length; i++) {
-      const o = ctx.taken[i];
-      if (!o || o.id === 'rail' || o.id === 'mobleft' || o.id === 'br') continue;
-      const ow = o.r - o.x, oh = o.b - o.y;
-      if (ow <= 2 || oh <= 2) continue;
-      if (o.y > topY + 200) continue;
-      if (ow > ctx.W * 0.72 && o.y < 84) {
-        staticBottom = Math.max(staticBottom, Math.ceil(o.b + 6));
-        leftLim = ctx.W; // full-width top row (#ledger.row) occupies top band
-      } else {
-        const cx = (o.x + o.r) * 0.5;
-        if (cx < ctx.W * 0.44 && o.y < topY + 84) {
-          leftLim = Math.max(leftLim, Math.ceil(o.r + 10));
-          staticBottom = Math.max(staticBottom, Math.ceil(o.b + (portrait ? 6 : 8)));
-        } else if (cx > ctx.W * 0.56) {
-          rightLim = Math.min(rightLim, Math.floor(o.x - 10));
-          if (o.y < topY + 84) staticBottom = Math.max(staticBottom, Math.ceil(o.b + (portrait ? 6 : 8)));
-        }
-      }
-    }
-
-    const symHalf = Math.min(ctx.W * 0.5 - leftLim, rightLim - ctx.W * 0.5);
-    const symMaxW = Math.floor(symHalf * 2);
-    const gapSpan = rightLim - leftLim;
-
-    w = Math.min(desiredW, ctx.W - 2 * ctx.pad);
-    x = Math.round((ctx.W - w) * 0.5);
-    y = topY;
-
-    if (!portrait && ctx.W >= 900) {
-      const minTopW = ctx.W >= 1280 ? 476 : 408;
-      if (symMaxW >= minTopW) {
-        w = Math.min(desiredW, symMaxW);
-        x = Math.round((ctx.W - w) * 0.5);
-        y = topY;
-      } else if (gapSpan >= minTopW) {
-        w = Math.min(desiredW, gapSpan);
-        x = Math.min(Math.max(Math.round((ctx.W - w) * 0.5), leftLim), rightLim - w);
-        y = topY;
-      } else {
-        y = Math.min(staticBottom, Math.max(topY, Math.round(ctx.H * 0.24)));
-      }
+            ? Math.min(ctx.W >= 600 ? 360 : 300, ctx.W - 2 * ctx.pad)
+            : Math.min(380, ctx.W - 2 * ctx.pad);
+    const leftReserve = portrait ? 8 : Math.min(250, Math.round(ctx.W * (ctx.H < 560 ? 0.26 : 0.18)));
+    const rightReserve = portrait
+      ? Math.min(72, Math.round(ctx.W * 0.18))
+      : Math.min(ctx.W < 900 ? 420 : 560, Math.round(ctx.W * (ctx.H < 560 ? 0.48 : 0.36)));
+    const gap = Math.max(160, ctx.W - 2 * ctx.pad - leftReserve - rightReserve);
+    let y = ctx.pad;
+    let w;
+    let x;
+    if (portrait && ctx.W < 900) {
+      /* Drop under the top-left/right pills so the slim cruise bar never clips #tl / #ledger / #metabar / #rail. */
+      y = ctx.pad + 78;
+      w = Math.min(desiredW, gap);
+      x = Math.round(ctx.pad + leftReserve + Math.max(0, gap - w) * 0.5);
     } else {
-      const minNarrowTopW = Math.min(desiredW, 308);
-      if (symMaxW >= minNarrowTopW) {
-        w = Math.min(desiredW, symMaxW);
-        x = Math.round((ctx.W - w) * 0.5);
-        y = topY;
-      } else if (gapSpan >= minNarrowTopW) {
-        w = Math.min(desiredW, gapSpan);
-        x = Math.min(Math.max(Math.round((ctx.W - w) * 0.5), leftLim), rightLim - w);
-        y = topY;
-      } else {
-        y = Math.min(staticBottom, Math.max(topY, Math.round(ctx.H * 0.22)));
-      }
-    }
-
-    x = Math.min(Math.max(x, ctx.pad), Math.max(ctx.pad, ctx.W - ctx.pad - w));
-    }
-    const pinZ = hudZoomOf(el);
-    const pinH = (el.offsetHeight || (el.classList.contains('cruise-folded') ? 36 : (el.classList.contains('controls-only') ? 92 : 72))) * pinZ;
-    for (let i = 0; i < ctx.taken.length; i++) {
-      const o = ctx.taken[i];
-      if (!o || o.id === 'rail' || o.id === 'mobleft' || o.id === 'br') continue;
-      const ox = Math.min(x + w, o.r) - Math.max(x, o.x);
-      const oy = Math.min(y + pinH, o.b) - Math.max(y, o.y);
-      if (ox > 2 && oy > 2) y = Math.max(y, Math.ceil(o.b + 10));
+      w = Math.min(desiredW, gap);
+      x = Math.round(ctx.pad + leftReserve + Math.max(0, gap - w) * 0.5);
     }
     p._pinKey = pinKey;
     p._pinW = w;
@@ -249,6 +233,26 @@ export function createLayout() {
       const z = frameZ;
       const w = el.offsetWidth * z, h = el.offsetHeight * z;
       if (w < 2 || h < 2) { p.rect = null; continue; }
+      if (p.pinned) {
+        const manualPos = p.manual ? p.manual(ctx, el, taken) : null;
+        const q = manualPos || ((p.places && p.places[0]) ? p.places[0](ctx, w, h, taken) : null);
+        const x0 = q ? q.x : ctx.pad;
+        const y0 = q ? q.y : ctx.pad;
+        const x = Math.min(Math.max(x0, ctx.pad), Math.max(ctx.pad, ctx.W - ctx.pad - w));
+        const y = Math.min(Math.max(y0, ctx.pad), Math.max(ctx.pad, ctx.H - ctx.pad - h));
+        const r = rect(x, y, w, h);
+        r.id = el.id;
+        p.cur = 0;
+        p.badT = p.betterT = 0;
+        p.rect = r;
+        el.classList.remove('ghost');
+        if (Math.abs((p.x ?? -1e4) - r.x) > 0.25 || Math.abs((p.y ?? -1e4) - r.y) > 0.25) {
+          applyHudPos(el, r.x, r.y, null, frameZ);
+          p.x = r.x; p.y = r.y;
+        }
+        taken.push(r);
+        continue;
+      }
       const manualPos = p.manual ? p.manual(ctx, el, taken) : null;
       const manualRect = manualPos ? (() => {
         const x = Math.min(Math.max(manualPos.x, ctx.pad), Math.max(ctx.pad, ctx.W - ctx.pad - w));

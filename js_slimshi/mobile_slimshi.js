@@ -600,12 +600,12 @@ summary,
   font-size: 15px;
 }
 #hud.mobile-compact #sonar {
-  width: 142px;
-  height: 208px;
+  width: 112px;
+  height: 112px;
 }
 #hud.mobile-compact #flasher {
-  width: 124px;
-  height: 124px;
+  width: 112px;
+  height: 112px;
 }
 #hud.mobile-compact.short-landscape #rail {
   bottom: calc(var(--sab) + 100px);
@@ -639,8 +639,8 @@ summary,
   width: min(58vw, 250px);
 }
 #hud.mobile-compact.short-landscape #sonar {
-  width: 122px;
-  height: 180px;
+  width: 112px;
+  height: 112px;
 }
 #hud.mobile-compact.short-landscape #flasher {
   width: 112px;

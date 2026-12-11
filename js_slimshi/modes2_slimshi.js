@@ -1421,7 +1421,8 @@ export function createFlyMode(game) {
     const fd = W[4].set(f.x, 0, f.y); if (fd.lengthSq() < 1e-6) fd.set(1, 0, 0); fd.normalize();
     const side = W[5].crossVectors(fd, UP).normalize();
     pipCam.position.copy(R.flyPos).addScaledVector(fd, 0.32).addScaledVector(side, 0.14);
-    pipCam.position.y = water.heightAt(pipCam.position.x, pipCam.position.z, game.time) + 0.05;
+    const meanY = Number.isFinite(water.level) ? water.level : water.heightAt(pipCam.position.x, pipCam.position.z, game.time);
+    pipCam.position.y = meanY + 0.05;
     pipCam.lookAt(R.flyPos.x, R.flyPos.y + 0.01, R.flyPos.z);
     return { camera: pipCam, label: 'fly', hide: [rod.group, tube.mesh, slackTube.mesh, silkRibbon, tipHalo], drag: R.drag };
   };

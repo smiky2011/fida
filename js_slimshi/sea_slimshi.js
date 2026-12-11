@@ -40,6 +40,7 @@ import { createHookPhysics } from './hookphys_slimshi.js';
 import { spotHydrology } from './conditions_slimshi.js';
 import { enforceCameraSafeShell, obstacleRodLift } from './contact_slimshi.js';
 import { castAim, aimSpread, scatterInto } from './castaim_slimshi.js';
+import { instrumentBayPip } from './layout_slimshi.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const W = Array.from({ length: 48 }, () => new THREE.Vector3());
@@ -2639,12 +2640,9 @@ export function createSea(game) {
   });
   // the sounder sits where the inset usually goes; at sea the inset sits just left of it
   R.pipCenter = () => {
-    const E = game.engine, aspect = E.width / E.height, r = (aspect > 1 ? 0.15 : 0.12) * E.height;
-    const sonarW = E.width <= 860 ? 150 : 210, sonarR = E.width <= 860 ? 86 : 152;
-    // on a narrow screen the sounder takes that whole side: keep the inset's own radius clear
-    // of the left edge rather than letting it slide off (it was centred at -51 px on a 390 px
-    // phone), and sit it a little higher
-    return [Math.max((r + 12) / E.width, 1 - (sonarR + sonarW + 18 + r) / E.width), aspect > 1 ? 0.5 : 0.42];
+    const E = game.engine;
+    const touch = !!(game.input && game.input.touch);
+    return instrumentBayPip(E.width, E.height, { touch }).center;
   };
   /* open water has nothing behind it: without a backdrop the inset would show the sky dome's
      underside. A dark gradient shell round the inset camera, on a layer only it renders: the

@@ -258,7 +258,7 @@ export function createFightHud(h, game) {
         padding: 0 8px !important;
         border-radius: 999px;
         font-family: var(--serif);
-        font-size: 11px !important;
+        font-size: 12px !important;
         font-weight: 700;
         letter-spacing: .04em;
         color: #f3cf82 !important;
@@ -275,7 +275,7 @@ export function createFightHud(h, game) {
         padding: 0 7.5px !important;
         border-radius: 999px;
         font-family: var(--serif);
-        font-size: 10.5px !important;
+        font-size: 12px !important;
         font-weight: 700;
         letter-spacing: .03em;
         white-space: nowrap;
@@ -311,7 +311,7 @@ export function createFightHud(h, game) {
         min-width: 0;
         justify-self: center;
         font-family: var(--serif) !important;
-        font-size: 19.5px !important;
+        font-size: 16px !important;
         font-weight: 700 !important;
         line-height: 1.08 !important;
         letter-spacing: .03em !important;
@@ -326,7 +326,7 @@ export function createFightHud(h, game) {
         padding: 0 6.5px !important;
         border-radius: 999px !important;
         font-family: var(--serif) !important;
-        font-size: 10.5px !important;
+        font-size: 12px !important;
         font-weight: 700 !important;
         letter-spacing: .06em !important;
         color: #1b1306 !important;
@@ -362,7 +362,7 @@ export function createFightHud(h, game) {
         padding: 0 8px !important;
         border-radius: 999px;
         font-family: var(--sans);
-        font-size: 11px !important;
+        font-size: 12px !important;
         font-weight: 700;
         font-variant-numeric: tabular-nums;
         color: #f6f2e8 !important;
@@ -399,7 +399,7 @@ export function createFightHud(h, game) {
         background: rgba(255, 255, 255, 0.09);
         color: #f6f2e8;
         font-family: var(--serif);
-        font-size: 10.5px;
+        font-size: 12px;
         font-weight: 600;
         letter-spacing: .02em;
         line-height: 1;
@@ -438,7 +438,7 @@ export function createFightHud(h, game) {
         width: 34px;
         flex: none;
         font-family: var(--serif);
-        font-size: 10.5px;
+        font-size: 12px;
         font-weight: 600;
         color: rgba(232, 238, 244, 0.74);
         text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
@@ -515,7 +515,7 @@ export function createFightHud(h, game) {
         transform: translateY(-50%);
         font-style: normal;
         font-family: var(--serif);
-        font-size: 8.5px;
+        font-size: 12px;
         font-weight: 700;
         line-height: 1;
         letter-spacing: .02em;
@@ -538,7 +538,7 @@ export function createFightHud(h, game) {
         flex: none;
         text-align: right;
         font-family: var(--sans);
-        font-size: 10.5px;
+        font-size: 12px;
         font-weight: 700;
         font-variant-numeric: tabular-nums;
         color: rgba(232, 238, 244, 0.78);
@@ -638,7 +638,7 @@ export function createFightHud(h, game) {
         align-items: center;
         gap: 5px;
         font-family: var(--sans);
-        font-size: 11px;
+        font-size: 12px;
         font-weight: 600;
         font-variant-numeric: tabular-nums;
         color: rgba(232, 238, 244, 0.74);
@@ -676,7 +676,7 @@ export function createFightHud(h, game) {
         justify-content: flex-end !important;
         gap: 5px !important;
         font-family: var(--serif) !important;
-        font-size: 11.5px !important;
+        font-size: 13px !important;
         font-weight: 600 !important;
         line-height: 18px !important;
         color: rgba(246, 242, 232, 0.90) !important;
@@ -711,7 +711,7 @@ export function createFightHud(h, game) {
         padding: 0 6px !important;
         border-radius: 4px !important;
         font-family: var(--sans) !important;
-        font-size: 10px !important;
+        font-size: 12px !important;
         font-weight: 700 !important;
         line-height: 1 !important;
         color: #191205 !important;
@@ -829,7 +829,7 @@ export function createFightHud(h, game) {
       }
       #hud #fishbar .fh-drag-pct {
         font-family: var(--sans);
-        font-size: 11px;
+        font-size: 12px;
         font-weight: 700;
         font-variant-numeric: tabular-nums;
         color: #f3cf82;
@@ -856,7 +856,7 @@ export function createFightHud(h, game) {
         background: rgba(255, 255, 255, 0.10);
         color: #f6f2e8;
         font-family: var(--sans);
-        font-size: 15px;
+        font-size: 16px;
         font-weight: 700;
         line-height: 1;
         text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
@@ -888,7 +888,7 @@ export function createFightHud(h, game) {
         white-space: nowrap;
       }
       #hud #fishbar .fh-dial-num small {
-        font-size: 10px;
+        font-size: 12px;
         font-weight: 500;
         color: rgba(232, 238, 244, 0.65);
         margin-left: 2px;
@@ -901,7 +901,7 @@ export function createFightHud(h, game) {
       }
       #hud #fishbar .fh-spool-lbl {
         font-family: var(--sans);
-        font-size: 9.5px;
+        font-size: 12px;
         font-weight: 600;
         font-variant-numeric: tabular-nums;
         color: rgba(232, 238, 244, 0.68);
@@ -948,7 +948,7 @@ export function createFightHud(h, game) {
       }
       #hud #fishbar .steer-title {
         font-family: var(--serif);
-        font-size: 10.5px;
+        font-size: 12px;
         font-weight: 600;
         letter-spacing: .02em;
         color: rgba(232, 238, 244, 0.76);
@@ -957,7 +957,7 @@ export function createFightHud(h, game) {
       #hud #fishbar .steer-cue {
         font-style: normal;
         font-family: var(--serif);
-        font-size: 10.5px;
+        font-size: 12px;
         font-weight: 700;
         color: #f3cf82;
         white-space: nowrap;
@@ -1003,7 +1003,7 @@ export function createFightHud(h, game) {
       #hud #fishbar .target-zone.right-side { left: 53.5%; }
       #hud #fishbar .target-zone .tz-lbl {
         font-family: var(--serif);
-        font-size: 9.5px;
+        font-size: 12px;
         font-weight: 700;
         color: rgba(111, 227, 180, 0.90);
         white-space: nowrap;
@@ -1028,7 +1028,7 @@ export function createFightHud(h, game) {
         border: 1px solid rgba(245, 178, 96, 0.65);
         color: #ffdba0;
         font-family: var(--sans);
-        font-size: 10px;
+        font-size: 12px;
         font-weight: 700;
         line-height: 1;
         z-index: 2;
@@ -1048,7 +1048,7 @@ export function createFightHud(h, game) {
         background: rgba(248, 244, 234, 0.94);
         border: 1.5px solid #f3cf82;
         color: #101b24;
-        font-size: 10.5px;
+        font-size: 12px;
         font-weight: 800;
         z-index: 3;
         transition: left .06s linear, border-color .14s ease, box-shadow .14s ease;
@@ -1078,14 +1078,14 @@ export function createFightHud(h, game) {
       }
       #hud #fishbar .m-kv .k {
         font-family: var(--serif);
-        font-size: 10.5px;
+        font-size: 12px;
         font-weight: 600;
         color: rgba(232, 238, 244, 0.72);
         white-space: nowrap;
       }
       #hud #fishbar .m-kv .v {
         font-family: var(--sans);
-        font-size: 11px;
+        font-size: 12px;
         font-weight: 700;
         font-variant-numeric: tabular-nums;
         color: #f6f2e8;
@@ -1158,7 +1158,7 @@ export function createFightHud(h, game) {
         justify-content: space-between;
         padding: 0 7px;
         font-family: var(--sans);
-        font-size: 9.5px;
+        font-size: 12px;
         font-weight: 600;
         color: rgba(232, 238, 244, 0.72);
         overflow: hidden;
@@ -1179,7 +1179,7 @@ export function createFightHud(h, game) {
         top: 50%;
         left: 20%;
         transform: translate(-50%, -50%);
-        font-size: 10px;
+        font-size: 12px;
         line-height: 1;
         z-index: 2;
         pointer-events: none;
@@ -1195,7 +1195,7 @@ export function createFightHud(h, game) {
         padding: 1.5px 5px;
         border-radius: 6px;
         font-family: var(--serif);
-        font-size: 10px;
+        font-size: 12px;
         font-weight: 600;
         color: rgba(232, 238, 244, 0.62);
         background: rgba(255, 255, 255, 0.05);
@@ -1282,7 +1282,7 @@ export function createFightHud(h, game) {
         padding: 0 5px;
         border-radius: 4px;
         font-family: var(--sans);
-        font-size: 9.5px;
+        font-size: 12px;
         font-weight: 700;
         letter-spacing: .01em;
         color: #e8eef4;
@@ -1295,7 +1295,7 @@ export function createFightHud(h, game) {
       }
       #hud #fishbar .fh-klbl {
         font-family: var(--serif);
-        font-size: 10.5px;
+        font-size: 12px;
         font-weight: 600;
         color: rgba(232, 238, 244, 0.78);
         white-space: nowrap;
@@ -1357,7 +1357,7 @@ export function createFightHud(h, game) {
       html body #ui #hud.narrow #fishbar .nm,
       html body #ui #hud.portrait #fishbar .nm,
       html body #ui #hud.mobile-compact #fishbar .nm {
-        font-size: 15px !important;
+        font-size: 16px !important;
         gap: 4px !important;
       }
       html body #ui #hud.mobile-compact #fishbar .hook-badge,
@@ -1367,18 +1367,18 @@ export function createFightHud(h, game) {
       }
       html body #ui #hud.mobile-compact #fishbar .mode-seal,
       html body #ui #hud.mobile-compact #fishbar .dist-pill {
-        font-size: 10px !important;
+        font-size: 12px !important;
         height: 18px !important;
         padding: 0 6px !important;
       }
       html body #ui #hud.mobile-compact #fishbar button.fh-ops-toggle {
         height: 18px;
         padding: 0 6.5px;
-        font-size: 9.5px;
+        font-size: 12px;
       }
       html body #ui #hud.mobile-compact #fishbar .fh-trk-lbl {
         width: 28px;
-        font-size: 9.5px;
+        font-size: 12px;
       }
       html body #ui #hud.mobile-compact #fishbar .bar-wrap {
         margin-top: 4px !important;
@@ -1396,10 +1396,10 @@ export function createFightHud(h, game) {
         gap: 6px;
       }
       html body #ui #hud.mobile-compact #fishbar .fh-ten-meta {
-        font-size: 9.5px;
+        font-size: 12px;
       }
       html body #ui #hud.mobile-compact #fishbar .tag {
-        font-size: 10px !important;
+        font-size: 12px !important;
         height: 15px !important;
         min-height: 15px !important;
         max-height: 15px !important;
@@ -1420,10 +1420,10 @@ export function createFightHud(h, game) {
         height: 24px;
       }
       html body #ui #hud.mobile-compact #fishbar #reelbox .rb-lbl {
-        font-size: 10px;
+        font-size: 12px;
       }
       html body #ui #hud.mobile-compact #fishbar #reelbox .rb-val {
-        font-size: 11px;
+        font-size: 12px;
       }
     `;
     document.head.appendChild(st);

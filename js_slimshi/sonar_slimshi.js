@@ -24,7 +24,7 @@
 import { clamp, noise1 } from './core_slimshi.js';
 import { profile } from './profile_slimshi.js';
 
-const PING_RATE = 26;              // columns per second
+const PING_RATE = 8;              // calm slow-scroll columns per second (anti-vertigo)
 
 /* the palette, as a lookup table: index = return strength 0..255 */
 const LUT = (() => {
@@ -263,7 +263,7 @@ export function createSonar(canvas) {
         }
       }
       ctx.fillStyle = 'rgba(143,216,200,.8)';
-      ctx.font = `700 9px ${MONO}`;
+      ctx.font = `700 12px ${MONO}`;
       ctx.textAlign = 'center';
       ctx.fillText('A', asX + AS * 0.5, 10);
     }
@@ -283,7 +283,7 @@ export function createSonar(canvas) {
 
     // depth grid and ruler
     ctx.fillStyle = '#071119'; ctx.fillRect(0, 0, AX, H);
-    ctx.font = compact ? `700 10.5px ${MONO}` : `600 9.5px ${MONO}`;
+    ctx.font = compact ? `700 12px ${MONO}` : `600 12px ${MONO}`;
     ctx.textAlign = 'right';
     const step = maxD > 60 ? 20 : maxD > 24 ? 10 : 5;
     for (let d = step; d < maxD; d += step) {
@@ -296,7 +296,7 @@ export function createSonar(canvas) {
 
     if (S.fishId) {
       ctx.textAlign = 'center';
-      ctx.font = compact ? `700 10px ${MONO}` : `600 9.5px ${MONO}`;
+      ctx.font = compact ? `700 12px ${MONO}` : `600 12px ${MONO}`;
       for (const ic of icons) {
         const x = AX + TW - 1 - ic.age;
         if (x < AX + 6) continue;
@@ -326,7 +326,7 @@ export function createSonar(canvas) {
       ctx.stroke();
       if (F.modeState === 'drop' && inZone && !compact) {
         const msg = zh ? '● 到鱼层 · 点左键' : '● In Zone · Click!';
-        ctx.font = `700 11px ${SERIF}`;
+        ctx.font = `700 12px ${SERIF}`;
         const bw = ctx.measureText(msg).width + 12;
         const by = clamp((y0 + y1) * 0.5 - 9, 20, H - 68);
         ctx.fillStyle = 'rgba(10,36,28,.92)';
@@ -354,28 +354,28 @@ export function createSonar(canvas) {
       ctx.lineWidth = 1.4;
       ctx.strokeRect(bx, by, bw, bh);
       ctx.fillStyle = '#fff';
-      ctx.font = `700 10.5px ${SERIF}`;
+      ctx.font = `700 12px ${SERIF}`;
       ctx.textAlign = 'center';
       ctx.fillText(ready ? (zh ? '✓ 按空格刺鱼！' : '✓ Press Space!') : (zh ? '吞饵中…等绿满' : 'Swallowing…'), bx + bw * 0.5, by + 13);
       ctx.restore();
     }
 
     if (F.alert) {
-      const y = (F.alert.d / maxD) * H, k = 0.5 + 0.5 * Math.sin(performance.now() / 120);
-      ctx.strokeStyle = `rgba(255,90,60,${0.5 + 0.5 * k})`; ctx.lineWidth = 1.5;
+      const y = (F.alert.d / maxD) * H;
+      ctx.strokeStyle = 'rgba(255,120,90,.72)'; ctx.lineWidth = 1.5;
       ctx.strokeRect(W - 44, y - 9, 36, 18);
-      ctx.fillStyle = `rgba(255,120,90,${0.6 + 0.4 * k})`; ctx.font = `700 10px ${MONO}`; ctx.textAlign = 'right';
+      ctx.fillStyle = 'rgba(255,180,140,.9)'; ctx.font = `700 12px ${MONO}`; ctx.textAlign = 'right';
       ctx.fillText('!', W - 47, y + 4);
     }
     if (!compact) {
-      ctx.textAlign = 'left'; ctx.font = `700 9px ${SERIF}`;
+      ctx.textAlign = 'left'; ctx.font = `700 12px ${SERIF}`;
       ctx.fillStyle = 'rgba(5,14,20,.75)'; ctx.fillRect(AX + 2, 3, 96, 13);
       ctx.fillStyle = 'rgba(143,216,200,.9)'; ctx.fillText(`200kHz${S.fishId ? ' · FISH ID' : ''}`, AX + 6, 13);
     }
     if (F.flag && F.flag.text) {
       const y = F.flag.d != null ? clamp((F.flag.d / maxD) * H - 16, 20, H - 60) : 40;
       const a = clamp(F.flag.k == null ? 1 : F.flag.k);
-      ctx.font = `700 11px ${SERIF}`;
+      ctx.font = `700 12px ${SERIF}`;
       const w = ctx.measureText(F.flag.text).width + 12;
       ctx.fillStyle = `rgba(5,14,20,${0.82 * a})`; ctx.fillRect(W - w - 8, y, w, 16);
       ctx.fillStyle = F.flag.color || `rgba(255,214,92,${a})`; ctx.textAlign = 'right'; ctx.fillText(F.flag.text, W - 14, y + 12);
@@ -386,11 +386,11 @@ export function createSonar(canvas) {
     const ld = F.lure ? F.lure.d : 0;
     ctx.fillStyle = '#ffd24a'; ctx.font = compact ? `700 16px ${MONO}` : `700 15px ${MONO}`;
     ctx.fillText(F.lure && F.lure.kind === 'pop' ? (zh ? '水面' : 'TOP') : `${ld.toFixed(1)} m`, W - 8, H - 25);
-    ctx.fillStyle = 'rgba(190,225,218,.9)'; ctx.font = compact ? `600 11px ${SERIF}` : `600 10px ${SERIF}`;
+    ctx.fillStyle = 'rgba(190,225,218,.9)'; ctx.font = compact ? `600 12px ${SERIF}` : `600 12px ${SERIF}`;
     ctx.fillText(`${zh ? '水深' : 'depth'} ${bottom.toFixed(0)} m`, W - 8, H - 9);
     if (F.rigLabel && !compact) {
       ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(5,14,20,.82)';
-      ctx.font = `700 10px ${SERIF}`;
+      ctx.font = `700 12px ${SERIF}`;
       const w = ctx.measureText(F.rigLabel).width + 10;
       ctx.fillRect(AX + 3, H - 20, w, 16);
       ctx.fillStyle = '#cfe8de'; ctx.fillText(F.rigLabel, AX + 8, H - 8);

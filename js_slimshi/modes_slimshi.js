@@ -3330,12 +3330,12 @@ export function createTai(game) {
   R.pipInfo = () => {
     if (!['settling', 'waiting', 'striking'].includes(R.state)) return null;
     const p = float.group.position;
-    const wy = water.heightAt(p.x, p.z, game.time);
+    const meanY = Number.isFinite(water.level) ? water.level : water.heightAt(p.x, p.z, game.time);
     pipCheckT -= 1 / 30;
-    if (pipFor.distanceTo(R.floatPos) > 0.3 || pipCheckT <= 0) { pipAngle = choosePipAngle(R.floatPos, wy); pipFor.copy(R.floatPos); pipCheckT = 2; }
+    if (pipFor.distanceTo(R.floatPos) > 0.3 || pipCheckT <= 0) { pipAngle = choosePipAngle(R.floatPos, meanY); pipFor.copy(R.floatPos); pipCheckT = 2; }
     const toward = V[0].subVectors(cam.position, p).setY(0).normalize().applyAxisAngle(UP, pipAngle);
-    pipCam.position.set(p.x + toward.x * 1.7, wy + 0.22, p.z + toward.z * 1.7);
-    pipCam.lookAt(p.x, wy + 0.035, p.z);
+    pipCam.position.set(p.x + toward.x * 1.7, meanY + 0.22, p.z + toward.z * 1.7);
+    pipCam.lookAt(p.x, meanY + 0.035, p.z);
     pipCam.updateProjectionMatrix();
     return { camera: pipCam, label: 'float', hide: [rod.group, line.mesh] };
   };

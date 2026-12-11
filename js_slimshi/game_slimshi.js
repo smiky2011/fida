@@ -32,6 +32,7 @@ import { flushCustomTexGPU } from './customtex_slimshi.js';
 import { enforceCameraSafeShell, obstacleRodLift, resolveFishRestHeight, sampleNetObstacle } from './contact_slimshi.js';
 import { createWalkShoreSystem } from './walkshore_slimshi.js';
 import { preloadScansForSpot, scanWarmProgress } from './scan_slimshi.js';
+import { instrumentBayPip } from './layout_slimshi.js';
 
 /* the day of the year a season stands for; the frozen lake is always winter */
 export function seasonDayOf(season, spotId) {
@@ -2812,15 +2813,16 @@ export function createGame(engine, input) {
       };
     }
     if (!game.pipOn || game.photo || game.state !== 'play' || !game.mode || !game.mode.pipInfo) return null;
+    if (game._calmPipFolded) return null;
     const info = game.mode.pipInfo();
     if (!info) return null;
     info.camera.layers.enable(1);
     info.camera.aspect = 1; info.camera.updateProjectionMatrix();
-    const aspect = engine.width / engine.height;
-    const r = aspect > 1 ? 0.15 : 0.12;
-    const rPx = r * engine.height;
-    // on a tall window the inset sits above mid-screen: the swim name and the fight card live there
-    const center = info.center || [1 - (86 + rPx + 16) / engine.width, aspect > 1 ? 0.52 : 0.42];
+    const touch = !!(game.input && game.input.touch);
+    const slot = instrumentBayPip(engine.width, engine.height, { touch });
+    const center = slot.center;
+    const r = slot.radius;
+    void info.center;
     let saved = null, bagVis = null;
     return {
       camera: info.camera, center, radius: r, label: info.label,
