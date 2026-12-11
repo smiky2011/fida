@@ -31,6 +31,7 @@ import {
   createGearPreviewStudio, descriptorBadges, buildCurveBadge, stillAssetForDescriptor, studioToneForUrl
 } from './gearpreview3d_slimshi.js';
 import { gearCoutureCardUrl } from './customtex_slimshi.js';
+import { getGlobalForecast, renderForecastBanner } from './liveevents_slimshi.js';
 
 initSlimUI();
 
@@ -367,6 +368,39 @@ function ensureArmoryStyles() {
     }
     .arm-inspector-pane .arm-preview-info {
       gap: 6px;
+    }
+    .arm-colorway-swatches { min-width: 0; }
+    .arm-colorway-swatches .arm-cw-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      overflow: visible;
+      padding-bottom: 4px;
+    }
+    .arm-colorway-swatches .arm-cw-swatch {
+      flex: 0 0 auto;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 650;
+      cursor: pointer;
+      border: 1px solid rgba(18,40,62,0.15);
+      background: #fff;
+      color: #1d3a50;
+      white-space: nowrap;
+    }
+    .arm-colorway-swatches .arm-cw-swatch.on {
+      border-color: #2f6fae;
+      background: #e6f0fa;
+      color: #2f6fae;
+    }
+    .arm-colorway-swatches .arm-cw-swatch.gold {
+      background: linear-gradient(180deg, #fff6d6, #f3d48a);
+      border-color: #c49644;
+    }
+    .arm-colorway-swatches .arm-cw-swatch.jade {
+      background: linear-gradient(180deg, #e8fff4, #9ee8c4);
+      border-color: #2a8f68;
     }
     @media (max-width: 859px), (max-height: 460px) {
       .arm-head-right { padding-right: 38px; }
@@ -2478,6 +2512,58 @@ export function openArmory(ui, game, opts = {}, initialCat = '') {
           );
         });
       }
+      
+      if (previewChrome.colorwayEl) {
+        if (desc.family === 'lure' && desc.meta && desc.meta.lureId) {
+          previewChrome.colorwayEl.style.display = 'block';
+          previewChrome.colorwayEl.innerHTML = '';
+          const cwTitle = h('div', { class: 'arm-cw-title', style: 'font-size:12px;font-weight:600;color:#1d3a50;margin-bottom:6px;' }, Z('🎨 拟饵高定涂装工坊', '🎨 Lure Colorway Atelier'));
+          const cwRow = h('div', { class: 'arm-cw-row' });
+          
+          const colorways = [
+            { id: 'classic', zh: '原厂经典涂装', en: 'Classic', price: 0 },
+            { id: 'noctilucent_jade', zh: '🌙 夜光翡翠荧光背', en: '🌙 Noctilucent Jade', price: 1800 },
+            { id: 'redhead_pearl', zh: '🔴 红头珍珠白必杀', en: '🔴 Redhead Pearl', price: 2400 },
+            { id: 'electro_gold', zh: '✨ 24K 电镀流金鳞', en: '✨ Electro Gold', price: 3600 },
+            { id: 'firetiger', zh: '🐯 烈焰荧光虎纹', en: '🐯 Firetiger', price: 2800 }
+          ];
+          
+          if (!profile.lureSkins) profile.lureSkins = {};
+          if (!profile.activeLureSkin) profile.activeLureSkin = {};
+          
+          colorways.forEach(cw => {
+            const isUnlocked = cw.price === 0 || profile.lureSkins[cw.id];
+            const isActive = (profile.activeLureSkin[desc.meta.lureId] || 'classic') === cw.id;
+            
+            const finishCls = cw.id === 'electro_gold' ? ' gold' : (cw.id === 'noctilucent_jade' ? ' jade' : '');
+            const btn = h('button', {
+              type: 'button',
+              class: `arm-cw-swatch${isActive ? ' on' : ''}${finishCls}`,
+              'data-colorway': cw.id,
+              onclick: () => {
+                sfx.click && sfx.click();
+                if (!isUnlocked) {
+                  spendCoins(cw.price, () => {
+                    profile.lureSkins[cw.id] = true;
+                    profile.activeLureSkin[desc.meta.lureId] = cw.id;
+                    applyFeaturedPreview(desc, { welcomeFlourish: false, animateInfo: false });
+                    if (previewStage && previewStage.refreshLureColorway) previewStage.refreshLureColorway(desc.meta.lureId);
+                  });
+                } else {
+                  profile.activeLureSkin[desc.meta.lureId] = cw.id;
+                  save();
+                  applyFeaturedPreview(desc, { welcomeFlourish: false, animateInfo: false });
+                  if (previewStage && previewStage.refreshLureColorway) previewStage.refreshLureColorway(desc.meta.lureId);
+                }
+              }
+            }, Z(cw.zh, cw.en) + (isUnlocked ? '' : ` (${cw.price}G)`));
+            cwRow.append(btn);
+          });
+          previewChrome.colorwayEl.append(cwTitle, cwRow);
+        } else {
+          previewChrome.colorwayEl.style.display = 'none';
+        }
+      }
       if (previewChrome.viewBtns) {
         previewChrome.viewBtns.still.classList.toggle('on', previewViewMode === 'still');
         previewChrome.viewBtns.spin.classList.toggle('on', previewViewMode === '3d');
@@ -3007,6 +3093,7 @@ export function openArmory(ui, game, opts = {}, initialCat = '') {
     const titleEl = h('h3', {}, desc.title || '');
     const subtitleEl = h('div', { class: 'arm-preview-sub' }, desc.subtitle || '');
     const calloutsEl = h('div', { class: 'arm-preview-callouts' });
+    const colorwayEl = h('div', { class: 'arm-colorway-swatches', style: 'display: none; margin-top: 8px;' });
     const priceEl = h('span', { class: 'arm-preview-price' }, '');
     const ctaBtn = h('button', {
       type: 'button',
@@ -3038,7 +3125,7 @@ export function openArmory(ui, game, opts = {}, initialCat = '') {
       calloutsEl,
       h('div', { class: 'arm-preview-actions' }, priceEl, ctaBtn));
 
-    const shell = h('div', { class: 'arm-preview-stage' }, canvasWrap, info);
+    const shell = h('div', { class: 'arm-preview-stage' }, canvasWrap, colorwayEl, info);
     previewChrome = {
       canvasWrap,
       cornerPill,
@@ -3047,6 +3134,7 @@ export function openArmory(ui, game, opts = {}, initialCat = '') {
       title: titleEl,
       subtitle: subtitleEl,
       callouts: calloutsEl,
+      colorwayEl,
       priceEl,
       ctaBtn,
       viewBtns: { still: stillBtn, spin: spinBtn }
@@ -3102,7 +3190,11 @@ export function openArmory(ui, game, opts = {}, initialCat = '') {
     const headHost = h('header', { class: 'arm-head' });
     const topBarHost = h('div', { class: 'arm-topbar-slot' });
     const rigBarHost = h('div', { class: 'arm-rigbar-slot' });
-    const topChrome = h('div', { class: 'arm-atelier-chrome' }, topBarHost, rigBarHost);
+    
+    const bannerHost = h('div', { class: 'arm-banner-slot' });
+    bannerHost.innerHTML = renderForecastBanner(Z(true, false));
+    
+    const topChrome = h('div', { class: 'arm-atelier-chrome' }, bannerHost, topBarHost, rigBarHost);
 
     const catsHost = h('div', { class: 'arm-cats-slot' });
     const searchInput = h('input', {

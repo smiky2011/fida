@@ -6687,7 +6687,7 @@ export function createCook(engine) {
       }).catch(() => { R.prep = { t: R.prep ? R.prep.t : 0, state: 'ready' }; return R; });
       assetsPromise = Promise.race([
         fullLoad,
-        new Promise((resolve) => setTimeout(() => { R.prep = { t: R.prep ? R.prep.t : 0, state: 'ready' }; resolve(R); }, 4200))
+        new Promise((resolve) => setTimeout(() => { R.prep = { t: R.prep ? R.prep.t : 0, state: 'ready' }; resolve(R); }, 1800))
       ]);
     }
     return assetsPromise;
@@ -6699,9 +6699,37 @@ export function createCook(engine) {
   let seenPlay = 0;
   R.noteFrame = (dt) => {
     R.playSecs = (R.playSecs || 0) + dt;
-    if (assetsPromise || R.playSecs < 6) return;
+    if (assetsPromise || R.playSecs < 0.45) return;
     R.prefetch();
   };
+  let kitchenStageSeq = 0;
+  function firePickerReady() {
+    /* 2D kitchen picker must not wait on GLB/HDR, shader compile, or the pass fade. */
+    if (R.readyFired) return;
+    R.readyFired = true;
+    if (R.onReady) {
+      try { R.onReady(R.c); } catch (_) { /* caller */ }
+    }
+  }
+  function cookFastProbe() {
+    return typeof window !== 'undefined' && (
+      window.__FIDA_FAST_TEST__ || (window.location && /[?&](manual|probe)\b/.test(window.location.search || ''))
+    );
+  }
+  function launchCuteCookLoader(kitchenReady) {
+    if (cookFastProbe()) return;
+    const zh = !(profile && profile.settings && profile.settings.lang === 'en');
+    const opts = {
+      id: 'cook-enter',
+      variant: 'cook',
+      title: zh ? '正在升起灶火 · 备齐刀俎鲜材…' : 'Lighting Kitchen Hearth · Prepping Fresh Catch…',
+      subtitle: zh ? '名厨案板净手迎鲜 · 3D 灶台布景中' : 'Preparing 3D chef pass & fresh fish',
+      kicker: 'RIVER KITCHEN',
+      minMs: 280
+    };
+    if (kitchenReady) void showCuteSceneLoader(opts, () => kitchenReady);
+    else void showCuteSceneLoader(opts);
+  }
 
   R.show = (c, onReady) => {
     try {
@@ -6709,55 +6737,49 @@ export function createCook(engine) {
       R.c = c && typeof c === 'object' ? c : { id: 'crucian', kind: 'fish', weightKg: 1, lengthCm: 28, q: 0 };
       R.onReady = onReady || null; R.onDone = null; R.readyFired = false; R.doneFired = false;
       HUD.root.style.display = 'none';
-      /* not fetched yet: a short preparation screen, then the kitchen itself. The pass comes
-         up at once, filled with the room behind a soft white card, and the picker fires when
-         the textures and hands are in and the prep room is built with them. */
-      if (!R.assetsReady()) {
-        /* the card goes over the swim's own view: the pass stays closed, so there is no black
-           frame while the kitchen's files are on their way */
-        R.state = 'prep';
-        bus.emit('cook-prep', { zh: '正在升起灶火 · 备齐刀俎鲜材…', en: 'Lighting Kitchen Hearth · Prepping Fresh Catch…' });
-        R.prep = { t: 0, state: 'loading' };
-        const kitchenReady = loadKitchen();
-        const slowPrepTimer = setTimeout(() => {
-          if (R.state === 'prep' && R.c) {
-            if (prepFishBar && prepFishBar.setProgress) {
-              prepFishBar.setProgress(
-                0.72,
-                zh ? '正在升起灶火 · 备齐刀俎鲜材…' : 'Lighting Kitchen Hearth · Prepping Fresh Catch…',
-                zh ? '名厨案板净手迎鲜 · 3D 厨房载入中' : 'Loading 3D kitchen & chef stations…'
-              );
+      /* Paint #cookui this call. Defer 3D kitchen/stage so first-open is never blocked. */
+      firePickerReady();
+      /* Probe/QA: picker-only. 3D is started later by choose()/openPrep, never overlapping hide(). */
+      if (cookFastProbe()) return;
+      const seq = ++kitchenStageSeq;
+      const startKitchenStage = () => {
+        if (seq !== kitchenStageSeq || !R.c) return;
+        if (R.state === 'cook' || R.state === 'done') return;
+        if (!R.assetsReady()) {
+          /* the card goes over the swim's own view: the pass stays closed, so there is no black
+             frame while the kitchen's files are on their way */
+          R.state = 'prep';
+          bus.emit('cook-prep', { zh: '正在升起灶火 · 备齐刀俎鲜材…', en: 'Lighting Kitchen Hearth · Prepping Fresh Catch…' });
+          R.prep = { t: 0, state: 'loading' };
+          const kitchenReady = loadKitchen();
+          const slowPrepTimer = setTimeout(() => {
+            if (R.state === 'prep' && R.c) {
+              if (prepFishBar && prepFishBar.setProgress) {
+                prepFishBar.setProgress(
+                  0.72,
+                  zh ? '正在升起灶火 · 备齐刀俎鲜材…' : 'Lighting Kitchen Hearth · Prepping Fresh Catch…',
+                  zh ? '名厨案板净手迎鲜 · 3D 厨房载入中' : 'Loading 3D kitchen & chef stations…'
+                );
+              }
+              prepping.style.display = 'grid';
             }
-            prepping.style.display = 'grid';
-          }
-        }, 1250);
-        void showCuteSceneLoader({
-          id: 'cook-enter',
-          variant: 'cook',
-          title: zh ? '正在升起灶火 · 备齐刀俎鲜材…' : 'Lighting Kitchen Hearth · Prepping Fresh Catch…',
-          subtitle: zh ? '名厨案板净手迎鲜 · 3D 灶台布景中' : 'Preparing 3D chef pass & fresh fish',
-          kicker: 'RIVER KITCHEN',
-          minMs: 280
-        }, () => kitchenReady);
-        kitchenReady.then(() => {
-          clearTimeout(slowPrepTimer);
-          if (R.state !== 'prep' || !R.c) return;
-          if (prepFishBar && prepFishBar.finish) prepFishBar.finish();
-          openPrep(R.onReady);
-          // the textures arrived after the prep room may have been built: rebuild it with them
-          setTimeout(() => { if (R.state === 'choose') { try { build('prep', R.c); R.state = 'choose'; syncHud(); } catch (_) { /* keep it */ } } }, 60);
-        });
-        return;
-      }
-      openPrep(onReady);
-      void showCuteSceneLoader({
-        id: 'cook-enter',
-        variant: 'cook',
-        title: zh ? '正在升起灶火 · 备齐刀俎鲜材…' : 'Lighting Kitchen Hearth · Prepping Fresh Catch…',
-        subtitle: zh ? '名厨案板净手迎鲜 · 3D 灶台布景中' : 'Preparing 3D chef pass & fresh fish',
-        kicker: 'RIVER KITCHEN',
-        minMs: 280
-      });
+          }, 1250);
+          launchCuteCookLoader(kitchenReady);
+          kitchenReady.then(() => {
+            clearTimeout(slowPrepTimer);
+            if (R.state !== 'prep' || !R.c) return;
+            if (prepFishBar && prepFishBar.finish) prepFishBar.finish();
+            openPrep(R.onReady);
+            // the textures arrived after the prep room may have been built: rebuild it with them
+            setTimeout(() => { if (R.state === 'choose') { try { build('prep', R.c); R.state = 'choose'; syncHud(); } catch (_) { /* keep it */ } } }, 60);
+          });
+          return;
+        }
+        openPrep(R.onReady);
+        launchCuteCookLoader();
+      };
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(startKitchenStage);
+      else startKitchenStage();
     } catch (e) {
       console.warn('cook: show failed', e);
       R.state = 'idle';
@@ -6793,9 +6815,7 @@ export function createCook(engine) {
   }
 
   function enableCookPassAsync() {
-    const fastProbe = typeof window !== 'undefined' && (
-      window.__FIDA_FAST_TEST__ || (window.location && /[?&](manual|probe)\b/.test(window.location.search || ''))
-    );
+    const fastProbe = cookFastProbe();
     if (!fastProbe && engine && engine.renderer && typeof engine.renderer.compile === 'function' && typeof window !== 'undefined') {
       const seq = ++cookCompileSeq;
       R.warmingPass = true;
@@ -6897,7 +6917,7 @@ export function createCook(engine) {
         }
       }
       syncHud();
-      {
+      if (!cookFastProbe()) {
         const zh = !(profile && profile.settings && profile.settings.lang === 'en');
         const ck = COOKS.find((q) => q.key === k) || COOKS[0];
         const fishZh = speciesLabel(R.c, 'zh'), fishEn = speciesLabel(R.c, 'en');
@@ -6929,6 +6949,7 @@ export function createCook(engine) {
     };
 
   R.hide = () => {
+    kitchenStageSeq++;
     cookCompileSeq++;
     R.warmingPass = false;
     prepping.style.display = 'none';

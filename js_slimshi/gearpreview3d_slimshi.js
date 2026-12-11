@@ -2473,6 +2473,17 @@ function createStudio(renderer) {
       getView() {
         return state.view;
       },
+      refreshLureColorway(kind) {
+        // Clear rigCache for this lure so it gets rebuilt with the new colorway
+        for (const key of rigCache.keys()) {
+          if (key.includes(`lure:${kind}`) || key.includes(`lure:sea:${kind}`) || key.includes(`fly:${kind}`)) {
+            const entry = rigCache.get(key);
+            if (entry && entry.normalized && entry.normalized.wrap) disposePreviewObject(entry.normalized.wrap);
+            rigCache.delete(key);
+          }
+        }
+        if (state.view === '3d') paint();
+      },
       destroy() {
         stopDragging();
         clearCruiseTimer();

@@ -13,7 +13,31 @@
    ctx:   { W, H, pad, crit: [rect], soft: [rect], taken: [rect] }   rect = {x, y, r, b} */
 
 export const rect = (x, y, w, h) => ({ x, y, r: x + w, b: y + h });
-export const rectOf = (el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, r: r.right, b: r.bottom }; };
+export const pageCssZoomOf = () => {
+  try {
+    const raw = parseFloat(document.documentElement.style.zoom || '') || 0;
+    return Number.isFinite(raw) && raw > 0.2 ? raw : 1;
+  } catch (_) {
+    return 1;
+  }
+};
+export const hudZoomOf = (el) => {
+  let z = 1;
+  try {
+    const hud = (el && el.closest && el.closest('#hud')) || (typeof document !== 'undefined' && document.getElementById('hud'));
+    const raw = hud ? parseFloat(hud.style.getPropertyValue('--fida-hud-scale') || '') : NaN;
+    if (Number.isFinite(raw) && raw > 0.05) z = raw;
+  } catch (_) {}
+  return z * pageCssZoomOf();
+};
+export const applyHudPos = (el, x, y, w, z) => {
+  const zoom = z > 0.05 ? z : hudZoomOf(el);
+  if (x != null) el.style.left = `${Math.round(x / zoom)}px`;
+  if (y != null) el.style.top = `${Math.round(y / zoom)}px`;
+  if (w != null && w >= 0) el.style.width = `${Math.round(w / zoom)}px`;
+  return zoom;
+};
+export const rectOf = (el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, r: r.right, b: r.bottom, id: el && el.id }; };
 const hit = (a, b, m = 0) => a.x < b.r + m && a.r > b.x - m && a.y < b.b + m && a.b > b.y - m;
 const hitsAny = (a, list, m = 0) => list.some((b) => hit(a, b, m));
 
@@ -70,10 +94,11 @@ export function createLayout() {
     const hudEl = el.parentElement;
     const mobCompact = !!(hudEl && hudEl.classList.contains('mobile-compact'));
     const portrait = ctx.W < ctx.H;
-    const pinKey = `${ctx.W}|${ctx.H}|${ctx.pad}|${mobCompact ? 1 : 0}|${portrait ? 1 : 0}`;
+    const pinKey = `${ctx.W}|${ctx.H}|${ctx.pad}|${mobCompact ? 1 : 0}|${portrait ? 1 : 0}|${el.classList.contains('cruise-folded') ? 1 : 0}|${el.classList.contains('controls-only') ? 1 : 0}|${hudZoomOf(el).toFixed(3)}|${ctx.taken.map((o) => `${Math.round(o.x)}:${Math.round(o.b)}`).join(',')}`;
+    let x, y, w;
     if (p._pinKey === pinKey && p._pinW > 0) {
-      return { x: p._pinX, y: p._pinY, w: p._pinW, mobCompact };
-    }
+      x = p._pinX; y = p._pinY; w = p._pinW;
+    } else {
 
     const topY = (!portrait && ctx.W >= 900) ? Math.max(ctx.pad, 14) : ctx.pad;
     const desiredW = ctx.W >= 1800
@@ -114,9 +139,9 @@ export function createLayout() {
     const symMaxW = Math.floor(symHalf * 2);
     const gapSpan = rightLim - leftLim;
 
-    let w = Math.min(desiredW, ctx.W - 2 * ctx.pad);
-    let x = Math.round((ctx.W - w) * 0.5);
-    let y = topY;
+    w = Math.min(desiredW, ctx.W - 2 * ctx.pad);
+    x = Math.round((ctx.W - w) * 0.5);
+    y = topY;
 
     if (!portrait && ctx.W >= 900) {
       const minTopW = ctx.W >= 1280 ? 476 : 408;
@@ -147,6 +172,16 @@ export function createLayout() {
     }
 
     x = Math.min(Math.max(x, ctx.pad), Math.max(ctx.pad, ctx.W - ctx.pad - w));
+    }
+    const pinZ = hudZoomOf(el);
+    const pinH = (el.offsetHeight || (el.classList.contains('cruise-folded') ? 36 : (el.classList.contains('controls-only') ? 92 : 72))) * pinZ;
+    for (let i = 0; i < ctx.taken.length; i++) {
+      const o = ctx.taken[i];
+      if (!o || o.id === 'rail' || o.id === 'mobleft' || o.id === 'br') continue;
+      const ox = Math.min(x + w, o.r) - Math.max(x, o.x);
+      const oy = Math.min(y + pinH, o.b) - Math.max(y, o.y);
+      if (ox > 2 && oy > 2) y = Math.max(y, Math.ceil(o.b + 10));
+    }
     p._pinKey = pinKey;
     p._pinW = w;
     p._pinX = x;
@@ -157,6 +192,7 @@ export function createLayout() {
 
   L.solve = (dt, ctx) => {
     const taken = ctx.taken.slice();
+    const frameZ = hudZoomOf((pieces[0] && pieces[0].el) || (typeof document !== 'undefined' && document.getElementById('hud')));
     // the order pieces claim their places in: #fishbar always claims its top-center pin first
     const rankOf = (p) => (p.el && p.el.id === 'fishbar') ? -10 : (p.rank ? p.rank() : 0);
     const order = [...pieces].sort((a, b) => rankOf(a) - rankOf(b));
@@ -182,17 +218,20 @@ export function createLayout() {
           continue;
         }
         const pin = resolvePinnedFishbar(p, el, ctx);
-        if (el._w !== pin.w) { el.style.width = `${pin.w}px`; el._w = pin.w; }
-        if (p.x !== pin.x || p.y !== pin.y) {
-          el.style.left = `${pin.x}px`;
-          el.style.top = `${pin.y}px`;
+        if (el._w !== pin.w || p.x !== pin.x || p.y !== pin.y) {
+          applyHudPos(el, pin.x, pin.y, pin.w, frameZ);
+          el._w = pin.w;
           p.x = pin.x;
           p.y = pin.y;
         }
+        const pinZ = frameZ;
         el.classList.remove('ghost');
         const expanded = el.classList.contains('fh-expanded');
-        const h = expanded ? (p._expH || (p._expH = el.offsetHeight || 220)) : (pin.mobCompact ? 68 : 85);
-        if (!expanded) p._expH = 0;
+        const controlsOnly = el.classList.contains('controls-only');
+        const visH = (el.offsetHeight || 0) * pinZ;
+        const h = visH > 2 ? visH : ((expanded || controlsOnly) ? (p._expH || 220) : (pin.mobCompact ? 68 : 85));
+        if (expanded || controlsOnly) p._expH = h;
+        else p._expH = 0;
         const r = rect(pin.x, pin.y, pin.w, h);
         r.id = 'fishbar';
         p.cur = 0;
@@ -201,13 +240,14 @@ export function createLayout() {
         taken.push(r);
         continue;
       }
-      if ((p.when && !p.when()) || el.classList.contains('hidden') || !el.isConnected || getComputedStyle(el).display === 'none') {
+      if ((p.when && !p.when()) || el.classList.contains('hidden') || !el.isConnected) {
         p.cur = -1;
         p.rect = null;
         continue;
       }
       if (p.fit) p.fit(ctx, el, taken);
-      const w = el.offsetWidth, h = el.offsetHeight;
+      const z = frameZ;
+      const w = el.offsetWidth * z, h = el.offsetHeight * z;
       if (w < 2 || h < 2) { p.rect = null; continue; }
       const manualPos = p.manual ? p.manual(ctx, el, taken) : null;
       const manualRect = manualPos ? (() => {
@@ -234,7 +274,7 @@ export function createLayout() {
         el.classList.toggle('ghost', hitsAny(manualRect, ctx.crit, 0) || hitsAny(manualRect, ctx.soft, 0));
         manualRect.id = p.el.id;
         if (Math.abs((p.x ?? -1e4) - manualRect.x) > 0.5 || Math.abs((p.y ?? -1e4) - manualRect.y) > 0.5) {
-          el.style.left = `${Math.round(manualRect.x)}px`; el.style.top = `${Math.round(manualRect.y)}px`;
+          applyHudPos(el, manualRect.x, manualRect.y, null, frameZ);
           p.x = manualRect.x; p.y = manualRect.y;
         }
         taken.push(manualRect);
@@ -275,7 +315,7 @@ export function createLayout() {
       el.classList.toggle('ghost', hitsAny(r, ctx.crit, 0));
       r.id = p.el.id;
       if (Math.abs((p.x ?? -1e4) - r.x) > 0.5 || Math.abs((p.y ?? -1e4) - r.y) > 0.5) {
-        el.style.left = `${Math.round(r.x)}px`; el.style.top = `${Math.round(r.y)}px`;
+        applyHudPos(el, r.x, r.y, null, frameZ);
         p.x = r.x; p.y = r.y;
       }
       taken.push(r);

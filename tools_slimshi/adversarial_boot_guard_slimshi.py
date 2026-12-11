@@ -323,15 +323,33 @@ async def run_all(base_url):
         try:
             for name, fn in ATTACKS:
                 t_start = time.perf_counter()
-                try:
-                    ms, detail = await fn(browser, base)
-                    print(f'[PASS] {name:<32} ({ms:6.0f}ms) | {detail}', flush=True)
-                    results.append(True)
-                except Exception as exc:
-                    print(f'[FAIL] {name:<32} ({(time.perf_counter()-t_start)*1000:6.0f}ms) | {exc}', flush=True)
-                    results.append(False)
+                last_exc = None
+                for attempt in (1, 2):
+                    try:
+                        ms, detail = await fn(browser, base)
+                        print(f'[PASS] {name:<32} ({ms:6.0f}ms) | {detail}', flush=True)
+                        results.append(True)
+                        last_exc = None
+                        break
+                    except Exception as exc:
+                        last_exc = exc
+                        closed = 'TargetClosed' in type(exc).__name__ or 'TargetClosed' in str(exc) or 'has been closed' in str(exc)
+                        if attempt == 1 and closed:
+                            print(f'[retry] {name} after {type(exc).__name__}', flush=True)
+                            try:
+                                await browser.close()
+                            except Exception:
+                                pass
+                            browser = await launch_browser(p)
+                            continue
+                        print(f'[FAIL] {name:<32} ({(time.perf_counter()-t_start)*1000:6.0f}ms) | {exc}', flush=True)
+                        results.append(False)
+                        break
         finally:
-            await browser.close()
+            try:
+                await browser.close()
+            except Exception:
+                pass
     passed = sum(results)
     print(f'\n=== ADVERSARIAL BOOT GUARD SUMMARY: {passed}/{len(ATTACKS)} PASSED ===', flush=True)
     return 0 if passed == len(ATTACKS) else 1

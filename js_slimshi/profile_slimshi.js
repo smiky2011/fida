@@ -6,6 +6,7 @@ import { bus, clamp, lerp, weightedPick } from './core_slimshi.js';
 import { biteFactors, waterTemp, activityOf } from './conditions_slimshi.js';
 import { GEAR, hookFor, setGear } from './gear_slimshi.js';
 import { DISH_BUFFS, dishBuffOf, MEAL_BUFF_DURATION_MS } from './dishes_slimshi.js';
+import { getGlobalForecast } from './liveevents_slimshi.js';
 
 export { DISH_BUFFS, dishBuffOf };
 
@@ -562,9 +563,16 @@ export function biteRate({ spotId, mode, chumActive = 0, time = 'morning', scare
   const base = mode === 'sea' ? 1.5 : mode === 'lure' ? 1.6 : mode === 'fly' ? 1.8 : mode === 'ice' ? 1.7 : 2.0;
   const mb = activeMealBuff();
   const mealBite = 1 + ((mb && mb.bonuses && mb.bonuses.biteRate) || 0);
+  let forecastMul = 1;
+  try {
+    const fc = getGlobalForecast();
+    if (fc && Array.isArray(fc.spots) && fc.spots.includes(spotId) && Number.isFinite(fc.biteBoost)) {
+      forecastMul = fc.biteBoost;
+    }
+  } catch (_) { /* forecast banner is optional at boot */ }
   // the season and the weather (钓况): water temperature, the layer, the season's bait
   // headless play-tests compress the wait (dev.biteMul); players never set it
-  return base * chum * line.stealth * tod * cold * cond.rate * mealBite * (dev.biteMul || 1);
+  return base * chum * line.stealth * tod * cold * cond.rate * mealBite * forecastMul * (dev.biteMul || 1);
 }
 
 /* ---------- the bait bucket ----------

@@ -499,6 +499,8 @@ if (!manual) requestAnimationFrame(frame);
 
 /* A handle for scripted play-testing. */
 markBootPhase('exports-ready');
+window.game = game;
+window.ui = ui;
 window.__fida = {
   engine, game, ui, profile, input, THREE, bus, photo, meta, music, sfx, gamepad,
   step(n = 1, dt = 1 / 30) {

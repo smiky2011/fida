@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { clamp, lerp, damp, V } from './core_slimshi.js';
 import { applyCustomMap, applyOptionalCustomStem, customCutoutAlphaTex, customNormalTex, packKSiliconeNetCutoutTex, packKSiliconeNetNormalTex } from './customtex_slimshi.js';
+import { profile } from './profile_slimshi.js';
 
 const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3(), tmpC = new THREE.Vector3();
 const tmpQ = new THREE.Quaternion();
@@ -989,6 +990,7 @@ function lureSkin(key, { back, flank, belly, scales = true, stripe = null, spots
     });
     applyCustomMap(m, 'iridescenceMap', 'lure_holofoil_scale_flash_uv_slimshi.jpg', { repeat: [2, 1], srgb: false });
   }
+  m.userData.isLureSkin = true;
   lureSkins.set(key, m);
   return m;
 }
@@ -1552,6 +1554,37 @@ export function createLure(kind) {
     };
   }
   g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  
+  const activeSkinId = (profile && profile.activeLureSkin && profile.activeLureSkin[kind]) || 'classic';
+  g.traverse((o) => {
+    if (o.isMesh && o.material && o.material.userData && o.material.userData.isLureSkin) {
+      const m = o.material;
+      // Reset to classic first
+      m.color.setHex(0xffffff);
+      m.emissive.setHex(0x000000);
+      m.metalness = m.userData.origMetalness || (m.userData.origMetalness = m.metalness);
+      m.roughness = m.userData.origRoughness || (m.userData.origRoughness = m.roughness);
+      
+      if (activeSkinId === 'noctilucent_jade') {
+        m.color.setHex(0xaaffcc);
+        m.emissive.setHex(0x00ff88);
+        m.emissiveIntensity = 0.4;
+      } else if (activeSkinId === 'redhead_pearl') {
+        m.color.setHex(0xffdddd);
+        m.emissive.setHex(0xff0000);
+        m.emissiveIntensity = 0.1;
+      } else if (activeSkinId === 'electro_gold') {
+        m.color.setHex(0xffd700);
+        m.metalness = 1.0;
+        m.roughness = 0.1;
+      } else if (activeSkinId === 'firetiger') {
+        m.color.setHex(0xff8800);
+        m.emissive.setHex(0xff4400);
+        m.emissiveIntensity = 0.2;
+      }
+    }
+  });
+
   let t = 0;
   g.frustumCulled = false;
   g.traverse((o) => { o.frustumCulled = false; });

@@ -146,6 +146,98 @@ function pmDrawFilteredScene(ctx, src, dx, dy, dw, dh, flt) {
   ctx.restore();
 }
 
+function pmCompositePoster(srcCanvas, filterId, meta, zh) {
+  const out = document.createElement('canvas');
+  out.width = 1080;
+  out.height = 1620;
+  const g = out.getContext('2d');
+  
+  // Xuan-paper background
+  g.fillStyle = '#f6efe0';
+  g.fillRect(0, 0, 1080, 1620);
+  g.fillStyle = 'rgba(132,104,62,0.05)';
+  for (let i = 0; i < 400; i++) g.fillRect((((i * 73) % 997) / 997) * 1080, (((i * 131) % 991) / 991) * 1620, 4, 2);
+  
+  // Header
+  g.fillStyle = '#221c14';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = '700 48px "Ma Shan Zheng", "Noto Serif SC", serif';
+  g.fillText(zh ? 'Fida 钓场 · 渔获珍藏录' : 'Fida Angling · Trophy Record', 540, 120);
+  
+  // Seal
+  pmDrawVermilionSeal(g, 880, 70, 100);
+  
+  // Center-cropped 3D WebGL viewport capture
+  const sw = srcCanvas.width || 1280;
+  const sh = srcCanvas.height || 720;
+  const targetW = 960;
+  const targetH = 960;
+  const scale = Math.max(targetW / sw, targetH / sh);
+  const cw = targetW / scale;
+  const ch = targetH / scale;
+  const cx = (sw - cw) / 2;
+  const cy = (sh - ch) / 2;
+  
+  const flt = PM_FILTERS.find((f) => f.id === filterId) || PM_FILTERS[0];
+  
+  g.save();
+  g.translate(60, 240);
+  
+  // Gold hairline border
+  g.strokeStyle = '#bfa67a';
+  g.lineWidth = 4;
+  g.strokeRect(-4, -4, targetW + 8, targetH + 8);
+  g.strokeStyle = 'rgba(72,54,28,0.35)';
+  g.lineWidth = 2;
+  g.strokeRect(-12, -12, targetW + 24, targetH + 24);
+  
+  g.beginPath();
+  g.rect(0, 0, targetW, targetH);
+  g.clip();
+  
+  if (flt && flt.css && flt.css !== 'none') {
+    try { g.filter = flt.css; } catch (_) {}
+  }
+  g.drawImage(srcCanvas, cx, cy, cw, ch, 0, 0, targetW, targetH);
+  g.filter = 'none';
+  if (flt && flt.wash) { g.fillStyle = flt.wash; g.fillRect(0, 0, targetW, targetH); }
+  if (flt && flt.lift) {
+    const lg = g.createLinearGradient(0, 0, 0, targetH);
+    lg.addColorStop(0, flt.lift); lg.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = lg; g.fillRect(0, 0, targetW, targetH);
+  }
+  const cx2 = targetW * 0.5, cy2 = targetH * 0.5, rad = Math.hypot(targetW, targetH) * 0.54;
+  const vg = g.createRadialGradient(cx2, cy2, rad * 0.42, cx2, cy2, rad);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, `rgba(8,10,12,${(flt && flt.vig) || 0.08})`);
+  g.fillStyle = vg; g.fillRect(0, 0, targetW, targetH);
+  g.restore();
+  
+  // Footer Telemetry
+  g.textAlign = 'left';
+  g.fillStyle = '#201911';
+  g.font = '700 42px "Ma Shan Zheng", "Noto Serif SC", serif';
+  g.fillText(meta.title, 60, 1280);
+  g.fillStyle = '#5c4d38';
+  g.font = '500 28px "Noto Serif SC", serif';
+  g.fillText(meta.sub, 60, 1340);
+  
+  // Angler Name & Share Badge
+  g.fillStyle = '#221c14';
+  g.font = '600 32px "Noto Serif SC", serif';
+  g.fillText(zh ? '钓手: ' + (profile.name || 'Fida Angler') : 'Angler: ' + (profile.name || 'Fida Angler'), 60, 1440);
+  
+  // Share Badge
+  g.fillStyle = '#bfa67a';
+  g.fillRect(60, 1500, 320, 60);
+  g.fillStyle = '#fff';
+  g.textAlign = 'center';
+  g.font = '700 24px "Noto Serif SC", serif';
+  g.fillText(zh ? 'fida · 扫码/网页即点即钓' : 'fida · Scan to play', 220, 1530);
+  
+  return out;
+}
+
 function pmCompositeExport(srcCanvas, frameId, filterId, meta, zh) {
   const sw = Math.max(320, srcCanvas.width || 1280), sh = Math.max(240, srcCanvas.height || 720);
   const flt = PM_FILTERS.find((f) => f.id === filterId) || PM_FILTERS[0];
@@ -360,11 +452,17 @@ export function openPhotoMode({ game, ui, context = null } = {}) {
     shotBtn.className = 'fida-pm-shot'; shotBtn.dataset.pmShot = '1';
     shotBtn.textContent = z ? '📸 快门保存高清美图' : '📸 Capture HD Photo';
     shotBtn.onclick = () => capture();
+    
+    const posterBtn = document.createElement('button'); posterBtn.type = 'button';
+    posterBtn.className = 'fida-pm-shot'; posterBtn.style.background = 'linear-gradient(135deg,#c69b2c,#9e7419)'; posterBtn.style.boxShadow = '0 6px 18px rgba(182,146,34,.45)';
+    posterBtn.textContent = z ? '📜 晒鱼战报竖版海报' : '📜 Export Vertical Share Card';
+    posterBtn.onclick = () => capturePoster();
+    
     const exitBtn = document.createElement('button'); exitBtn.type = 'button';
     exitBtn.className = 'fida-pm-exit'; exitBtn.dataset.pmClose = '1';
     exitBtn.textContent = z ? '✕ 退出摄影' : '✕ Exit';
     exitBtn.onclick = () => { sfx.click && sfx.click(); close(); };
-    rActs.append(spc, shotBtn, exitBtn);
+    rActs.append(spc, shotBtn, posterBtn, exitBtn);
     dockEl.append(rFrames, rActs);
   }
 
@@ -421,6 +519,41 @@ export function openPhotoMode({ game, ui, context = null } = {}) {
     return dataUrl;
   }
 
+  function capturePoster(opts = null) {
+    if (!state.open || !glCanvas) return '';
+    const z = zh(), meta = pmResolveMeta(game, context, z);
+    const wantSyncReturn = Boolean(opts && opts.download === false);
+
+    flashEl.classList.add('fire');
+    requestAnimationFrame(() => requestAnimationFrame(() => flashEl.classList.remove('fire')));
+    if (game.engine && game.engine.grade && game.engine.grade.uniforms && game.engine.grade.uniforms.uFlash) {
+      game.engine.grade.uniforms.uFlash.value = 0.42;
+    }
+    if (sfx && sfx.chime) sfx.chime();
+    else if (sfx && sfx.click) sfx.click();
+    if (ui && typeof ui.toast === 'function') ui.toast(z ? '📜 已生成竖版战报海报！' : '📜 Vertical Share Poster generated!');
+
+    const bake = () => {
+      if (typeof game.render === 'function') game.render();
+      const outCanvas = pmCompositePoster(glCanvas, state.filter, meta, z);
+      const dataUrl = outCanvas.toDataURL('image/png');
+      state.lastDataUrl = dataUrl;
+      if (typeof window !== 'undefined') window.__fidaLastPhotoUrl = dataUrl;
+      if (!wantSyncReturn) {
+        const a = document.createElement('a');
+        a.href = dataUrl; a.download = `fida-poster-${meta.slug}-${Date.now()}.png`;
+        document.body.appendChild(a); a.click(); a.remove();
+      }
+      return dataUrl;
+    };
+
+    if (!wantSyncReturn && typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(() => { if (glCanvas) bake(); });
+      return 'blob:pending';
+    }
+    return bake();
+  }
+
   function onKeyDown(e) {
     if (state.open && e.key === 'Escape') {
       e.preventDefault(); e.stopImmediatePropagation();
@@ -455,7 +588,7 @@ export function openPhotoMode({ game, ui, context = null } = {}) {
   syncLiveOverlay();
 
   const api = {
-    close, capture,
+    close, capture, capturePoster,
     setFrame(id) { if (PM_FRAMES.some((f) => f.id === id)) { state.frame = id; syncLiveOverlay(); } return state.frame; },
     setFilter(id) { if (PM_FILTERS.some((f) => f.id === id)) { state.filter = id; syncLiveOverlay(); } return state.filter; },
     getLastDataUrl: () => state.lastDataUrl,

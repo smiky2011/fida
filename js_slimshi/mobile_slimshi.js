@@ -3056,7 +3056,7 @@ export function createMobileRig(game, ui, engine) {
     const resetTxt = zh ? '🔄 复位' : '🔄 Reset';
     if (pillResetUi._t !== resetTxt) { pillResetUi.textContent = resetTxt; pillResetUi._t = resetTxt; }
 
-    const anyPill = true;
+    const anyPill = !!compactMode;
     mobPills.classList.toggle('hidden', !anyPill);
 
     /* ---- Configure Main & Secondary Round Buttons by Context ---- */

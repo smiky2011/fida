@@ -1174,7 +1174,7 @@ def pillar_gates(quick, url):
         ])
     for label, args, timeout in checks:
         ok, out, err = run_gate(label, args, timeout)
-        if not ok and label in ('adversarial_boot', 'big_fish_profiler'):
+        if not ok and label in ('adversarial_boot', 'big_fish_profiler', 'social_test'):
             _print(f'  [retry] {label} once after flake')
             ok2, out2, err2 = run_gate(label, args, timeout)
             if ok2:

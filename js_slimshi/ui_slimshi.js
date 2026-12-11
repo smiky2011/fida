@@ -30,8 +30,9 @@ import { baitBucket, openBucket, openBaitShop, openRodShop, dexBaits } from './b
 import { HINTS, URGENT, hintSteps, keyCaps } from './hints_slimshi.js';
 import { createFightHud } from './fighthud_slimshi.js';
 import { createCoach, COACH } from './coach_slimshi.js';
+import { createHudPods } from './hudpods_slimshi.js';
 import { createRail } from './rail_slimshi.js';
-import { createLayout, rect, rectOf, gaps, centred, scanEdgeSlot } from './layout_slimshi.js';
+import { createLayout, rect, rectOf, gaps, centred, scanEdgeSlot, hudZoomOf, applyHudPos, pageCssZoomOf } from './layout_slimshi.js';
 import { createMobileRig } from './mobile_slimshi.js';
 import { createIzakaya } from './izakaya_slimshi.js';
 import { applySpotSlimAccent, renderSlimAccentPicker, createSlimTour, needsUnifiedSerifTitle } from './slimui_slimshi.js';
@@ -1224,6 +1225,8 @@ export function createUI(game, engine) {
   const act = (s) => { initAudio(); sfx.click(); s.run(); };
   const rail = createRail(h, { id: 'rail', axis: 'col', onAction: act, lang: () => profile.settings.lang });
   const metabar = createRail(h, { id: 'metabar', axis: 'row', onAction: act, lang: () => profile.settings.lang });
+  const hudPods = createHudPods({ profile, save });
+  ui.hudPods = hudPods;
   let railCollapsed = !!profile.settings.mobileRailCollapsed;
   let railForceOpen = false;
   const railToggle = h('button', {
@@ -1246,8 +1249,12 @@ export function createUI(game, engine) {
   // the fight: the instrument card, the fish bar and the red rim of danger (fighthud_slimshi.js)
   const F = createFightHud(h, game);
   const fight = F.card, fishbar = F.fishbar;
-  const sonar = h('div', { id: 'sonar', class: 'hidden' }, h('canvas', { width: 210, height: 300 }), h('div', { class: 'cap' }));
-  const flasher = h('div', { id: 'flasher', class: 'hidden' }, h('canvas', { width: 440, height: 440 }));
+  const sonarMiniBtn = h('button', { type: 'button', class: 'hud-pod-mini tiny-ok' });
+  const sonarMiniLabel = h('div', { class: 'hud-pod-mini-label' });
+  const sonar = h('div', { id: 'sonar', class: 'hidden' }, h('canvas', { width: 210, height: 300 }), h('div', { class: 'cap' }), sonarMiniBtn, sonarMiniLabel);
+  const flasherMiniBtn = h('button', { type: 'button', class: 'hud-pod-mini tiny-ok' });
+  const flasherMiniLabel = h('div', { class: 'hud-pod-mini-label' });
+  const flasher = h('div', { id: 'flasher', class: 'hidden' }, h('canvas', { width: 440, height: 440 }), flasherMiniBtn, flasherMiniLabel);
   const toasts = h('div', { id: 'toasts' });
   const card = h('div', { id: 'card', class: 'paper' });
   if (GYOTAKU_PAPER_URL) {
@@ -1260,6 +1267,36 @@ export function createUI(game, engine) {
   const chumChip = h('div', { id: 'chumchip', class: 'hidden' }, h('i'), h('span'));
   let hudGeomRev = 1;
   const bumpHudGeom = () => { hudGeomRev++; };
+  const isTypingFocus = (el) => {
+    if (!el) return false;
+    if (el instanceof HTMLInputElement) return !['range', 'button', 'checkbox', 'radio'].includes(el.type);
+    if (el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) return true;
+    return !!el.isContentEditable;
+  };
+  const currentHudPodCtx = () => {
+    const W = root.clientWidth || engine.width;
+    const H = root.clientHeight || engine.height;
+    const playing = game.state === 'play' && !ui.screen;
+    const m = game.mode;
+    const fighting = !!(playing && m && m.state === 'fight');
+    return { W, H, playing, fighting };
+  };
+  const toggleHudFold = (key) => {
+    hudPods.toggleFold(key, currentHudPodCtx());
+    bumpHudGeom();
+  };
+  sonarMiniBtn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    sfx.click();
+    toggleHudFold('sonar');
+  });
+  flasherMiniBtn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    sfx.click();
+    toggleHudFold('flasher');
+  });
   /* 钓况: today's conditions at this swim — a one-line strip that opens into a card */
   const cond = h('div', { id: 'cond', class: 'hidden', role: 'button', tabindex: 0, onclick: (e) => {
     const wBtn = e.target && e.target.closest && e.target.closest('[data-wpreset]');
@@ -1526,6 +1563,16 @@ export function createUI(game, engine) {
 
   const reelbox = h('div', { id: 'reelbox', class: 'hidden' }, rbGearGrp, rbDragGrp, rbDepthGrp);
   stopHudOrbit(reelbox);
+  const cruiseSummaryBtn = h('button', { type: 'button', class: 'hud-cruise-summary tiny-ok' });
+  cruiseSummaryBtn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    sfx.click();
+    toggleHudFold('cruise');
+  });
+  stopHudOrbit(cruiseSummaryBtn);
+  const cruiseDrawer = h('div', { class: 'hud-cruise-drawer' }, reelbox);
+  stopHudOrbit(cruiseDrawer);
   const kbdHeld = new Set();
   const paintHudKbd = () => {
     for (const n of hud.querySelectorAll('kbd.hud-kbd[data-kbd-key]')) {
@@ -1568,7 +1615,7 @@ export function createUI(game, engine) {
   const mobRig = createMobileRig(game, ui, engine);
   mobRig.mount(hud);
   ui.mobile = mobRig;
-  if (F.reelboxSlot) F.reelboxSlot.append(reelbox);
+  if (F.reelboxSlot) F.reelboxSlot.append(cruiseSummaryBtn, cruiseDrawer);
 
   /* ---------- top left: the swim, the method, the tackle ---------- */
   const SEASON_ZH = { spring: '春', summer: '夏', autumn: '秋', winter: '冬' }, SEASON_EN = { spring: 'Spring', summer: 'Summer', autumn: 'Autumn', winter: 'Winter' };
@@ -1586,6 +1633,9 @@ export function createUI(game, engine) {
     const def = game.spotDef;
     if (!def) return;
     const zh = profile.settings.lang !== 'en';
+    const tlFolded = hudPods.isFolded('tl', currentHudPodCtx());
+    tl.classList.toggle('tl-folded', tlFolded);
+    if (tlFolded) cond.classList.remove('open');
     where.innerHTML = '';
     const pref = (profile.reelPref || {})[def.id] || null;
     const tk = tackleFor(def.id, game.modeId, pref);
@@ -1691,10 +1741,26 @@ export function createUI(game, engine) {
           ? (rawOwner.endsWith('的鱼塘') ? rawOwner : `${rawOwner}的鱼塘`)
           : (/pond$/i.test(rawOwner) ? rawOwner : `${rawOwner}'s Pond`))
       : L(def);
+    const tlFoldBtn = h('button', {
+      type: 'button',
+      class: 'hud-fold-btn tl-fold-btn tiny-ok',
+      title: zh ? (tlFolded ? '展开详情' : '收拢详情') : (tlFolded ? 'Expand details' : 'Collapse details'),
+      'aria-expanded': tlFolded ? 'false' : 'true',
+      onclick: (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        sfx.click();
+        toggleHudFold('tl');
+        renderWhere();
+        paintCond(true);
+      }
+    }, tlFolded ? '▾' : '▴');
 
     put(where,
-      h('div', { class: 'name' }, swimName),
-      h('div', { class: 'chips' },
+      h('div', { class: 'where-head' },
+        h('div', { class: 'name' }, tlFolded ? `📍 ${swimName} · ${modeShort(game.modeId)}` : swimName),
+        tlFoldBtn),
+      !tlFolded && h('div', { class: 'chips' },
         h('span', { class: 'chip clockchip', title: zh ? '钓场时刻（设置里可调一天时长）' : 'Time at the swim (day length in Settings)' }, clockText()),
         methods, rig, neighborZoneChip, seaStationChip, seaZoneChip, tackleChip, pipChip, polarizedChip));
     bumpHudGeom();
@@ -1747,6 +1813,13 @@ export function createUI(game, engine) {
   const meta = (fn, ...a) => (ui.meta && typeof ui.meta[fn] === 'function' ? ui.meta[fn](...a) : null);
   const fishingNow = () => ['tai', 'lure', 'sea', 'fly', 'ice'].includes(game.modeId);
   const controlLang = () => (zhNow() ? 'zh' : 'en');
+  const syncHudPods = () => { renderWhere(); renderRail(); bumpHudGeom(); };
+  const setZenHud = (on) => {
+    hudPods.setZen(on);
+    syncHudPods();
+  };
+  const toggleZenHud = () => setZenHud(!hudPods.isZen());
+  let effectiveRailDrawerFolded = false;
   const selectedControlScheme = () => normalizeControlSchemeSlimshi(controlMode.selectedScheme());
   const effectiveControlScheme = () => normalizeControlSchemeSlimshi(controlMode.effectiveScheme());
   const controlModeBadge = () => controlSchemeShortLabelSlimshi(effectiveControlScheme(), controlLang());
@@ -1819,7 +1892,25 @@ export function createUI(game, engine) {
   rail.add({ id: 'tasks', group: 'grow', order: 40, icon: ICON.tasks, label: () => (zhNow() ? '任务/赛' : 'Quests'), count: () => meta('claimable') || 0, hot: () => !!meta('claimable'), goldDot: true, run: () => meta('open') });
   rail.add({ id: 'tours', group: 'grow', order: 45, icon: ICON.trophy, label: () => (zhNow() ? '钓赛' : 'Tourney'), run: () => { if (!(ui.meta && ui.meta.tour)) meta('tourList'); else meta('open'); } });
   rail.add({ id: 'review', group: 'grow', order: 50, icon: ICON.review, label: () => T().actions.review, run: () => ui.review() });
+  rail.setDrawer({
+    groups: ['grow'],
+    folded: () => effectiveRailDrawerFolded,
+    onToggle: () => {
+      sfx.click();
+      toggleHudFold('rail');
+      renderRail();
+    },
+    label: ({ folded, zh }) => (zh ? (folded ? '展开 ❮' : '收纳 ❯') : (folded ? 'Expand ❮' : 'Tuck ❯'))
+  });
 
+  metabar.add({
+    id: 'zenhud',
+    group: 'sys',
+    order: 4,
+    icon: '👁',
+    label: () => (zhNow() ? '净屏' : 'Zen HUD'),
+    run: () => toggleZenHud()
+  });
   metabar.add({
     id: 'ctrlmode',
     group: 'sys',
@@ -3679,6 +3770,16 @@ export function createUI(game, engine) {
           h('div', { class: 'set-sec' }, Z('画面与声音', 'Display & Sound')),
           row(s.lang, seg([['zh', '中文'], ['en', 'English']], profile.settings.lang, (v) => { profile.settings.lang = v; save(); renderAll(); })),
           row(Z('界面配色', 'UI Theme'), renderSlimAccentPicker(h, () => zhNow())),
+          row(Z('🔍 界面缩放', '🔍 UI Scale'), seg([
+            ['auto', Z('自动适配', 'Auto')],
+            [0.85, '85%'],
+            [1, '100%'],
+            [1.15, '115%']
+          ], hudPods.scaleSetting(), (v) => {
+            hudPods.setScale(v);
+            hudPods.applyScale({ hud, W: root.clientWidth || engine.width, H: root.clientHeight || engine.height, touch: !!game.input.touch });
+            bumpHudGeom();
+          })),
           row(s.quality, seg([['auto', Z('自动推荐', 'Auto')], ['low', s.low], ['medium', s.medium], ['high', s.high]], profile.settings.quality, (v) => { profile.settings.quality = v; save(); if (v !== 'auto') engine.setQuality(v); })),
           row(Z('选图风格', 'Map View'), seg([['3d', Z('3D 沙盘', '3D Map')], ['2d', Z('水墨海图', 'Ink Chart')]], profile.settings.mapStyle || '3d', (v) => { profile.settings.mapStyle = v; save(); })),
           row(s.sound, seg([[true, s.on], [false, s.off]], profile.settings.sound, (v) => { profile.settings.sound = v; save(); setSound(v, profile.settings.volume); })),
@@ -4060,7 +4161,11 @@ export function createUI(game, engine) {
             : (c.W <= 1180 ? 390 : (el.classList.contains('big') ? 600 : 460));
         w = Math.round(Math.min(maxCap, c.W - 2 * c.pad, Math.max(g > 0 ? g - 10 : maxCap, 170)));
       }
-      if (el._w !== w) { el.style.width = w ? `${w}px` : ''; el._w = w; }
+      if (el._w !== w) {
+        const z = hudZoomOf(el);
+        el.style.width = w ? `${Math.round(w / z)}px` : '';
+        el._w = w;
+      }
     },
     places: [
     (c, w, hh, tk) => {
@@ -4126,14 +4231,18 @@ export function createUI(game, engine) {
       // on mobile portrait (< 600px), fight instrument strip sits cleanly across full width above both thumb controls
       if (portraitNow() && mobRig.isActive()) {
         const wMob = c.W >= 600 ? Math.min(392, Math.round(c.W - 2 * c.pad - 180)) : Math.round(c.W - 2 * c.pad);
-        if (el._w !== wMob) { el.style.width = `${wMob}px`; el._w = wMob; }
+        if (el._w !== wMob) { applyHudPos(el, null, null, wMob); el._w = wMob; }
         return;
       }
       // the strip runs along the bottom, stopping short of the thumb buttons in the corner
       const b2 = tk.find((r) => r.id === 'br');
       const rl = tk.find((r) => r.id === 'rail' && r.r - r.x > 2);
       const w = portraitNow() ? Math.min(430, Math.round(c.W - 2 * c.pad - (b2 && b2.b > c.H - c.pad - 140 ? b2.r - b2.x + 10 : 0) - (rl ? c.railW : 0))) : 0;
-      if (el._w !== w) { el.style.width = w ? `${w}px` : ''; el._w = w; }
+      if (el._w !== w) {
+        const z = hudZoomOf(el);
+        el.style.width = w ? `${Math.round(w / z)}px` : '';
+        el._w = w;
+      }
     },
     places: [
     (c, w, hh, tk) => {
@@ -4213,7 +4322,7 @@ export function createUI(game, engine) {
     fit: (c, el) => {
       const cap = portraitNow() ? (c.W >= 600 ? 280 : 300) : 340;
       const w = Math.round(Math.min(cap, c.W - 2 * c.pad - (hud.classList.contains('mobile-compact') ? 0 : c.railW + 8)));
-      if (el._mw !== w) { el.style.width = `${w}px`; el._mw = w; }
+      if (el._mw !== w) { applyHudPos(el, null, null, w); el._mw = w; }
     },
     places: [
     (c, w, hh, tk) => {
@@ -4357,6 +4466,24 @@ export function createUI(game, engine) {
     const revealingNow = game.state === 'reveal' || !!(playing && m && m.state === 'landing');
     const touchNow = !!game.input.touch;
     const schemeNow = effectiveControlScheme();
+    const urgentHudRestore = !!(playing && m && ['bite', 'take', 'fight', 'landing', 'hand'].includes(m.state));
+    if (hudPods.isZen() && urgentHudRestore) {
+      hudPods.setZen(false);
+      renderWhere();
+      renderRail();
+    }
+    hudPods.tick({ W, H, playing, fighting: fightingNow });
+    const scaleInfo = hudPods.applyScale({ hud, W, H, touch: touchNow });
+    const hudScale = scaleInfo.applied;
+    const tlFoldedNow = hudPods.isFolded('tl', { W, H, playing, fighting: fightingNow });
+    if (tl.classList.contains('tl-folded') !== tlFoldedNow) renderWhere();
+    const railDrawerFolded = hudPods.isFolded('rail', { W, H, playing, fighting: fightingNow });
+    if (effectiveRailDrawerFolded !== railDrawerFolded) {
+      effectiveRailDrawerFolded = railDrawerFolded;
+      renderRail();
+    }
+    setCls(rail.el, 'rail-drawer-closed', railDrawerFolded);
+    setCls(hud, 'hud-zen', hudPods.isZen());
     setCls(hud, 'calm-wait', calmWait);
     setCls(hud, 'hud-focus-cast', !!(playing && m && m.state !== 'ready'));
     setCls(hud, 'fighting', fightingNow);
@@ -4459,13 +4586,18 @@ export function createUI(game, engine) {
       const validState = !!(m && !raid && !['casting', 'cast', 'striking', 'landing', 'reveal', 'drill', 'augerOut', 'hand', 'tipland'].includes(st));
       const fightRoomOk = !fightingNow || (!shortLandscape && W >= 1060 && !tai);
       const show = !!(playing && validState && !narrow && !useMob && fightRoomOk);
+      const cruiseFolded = hudPods.isFolded('cruise', { W, H, playing, fighting: fightingNow });
       if (reelbox.classList.contains('hidden') !== !show) { setCls(reelbox, 'hidden', !show); bumpHudGeom(); }
       if (F.setReelboxVisible) F.setReelboxVisible(show);
       if (F.setControlDockActive) F.setControlDockActive(show && !fightingNow);
+      fishbar.classList.toggle('cruise-folded', !!(show && !fightingNow && cruiseFolded));
+      cruiseSummaryBtn.classList.toggle('hidden', !show);
+      cruiseSummaryBtn.setAttribute('aria-expanded', show && !cruiseFolded ? 'true' : 'false');
       for (const kbd of reelbox.querySelectorAll('kbd.hud-kbd')) {
         kbd.style.display = keyboardCapsVisible() ? '' : 'none';
       }
       if (show) {
+        const cruiseBits = ['⚙️'];
         const showGearDrag = !tai;
         const showDepth = !fightingNow && !(game.modeId === 'sea' && m.rig === 'topwater');
         const visSig = `${showGearDrag ? 1 : 0}|${showDepth ? 1 : 0}`;
@@ -4493,6 +4625,9 @@ export function createUI(game, engine) {
           const dKg = (m.fight && m.fight.dragKg != null) ? m.fight.dragKg : (typeof m.drag === 'number' ? m.drag : ((ln ? ln.breakKg : 8) * frac));
           const dTxt = `${dKg.toFixed(1)}kg`;
           if (rbDragVal._t !== dTxt) { rbDragVal.textContent = dTxt; rbDragVal._t = dTxt; }
+          const dragTier = clamp(Math.round((pct - 15) / 18.75) + 1, 1, 5);
+          cruiseBits.push(zh ? `速${g}` : `G${g}`);
+          cruiseBits.push(zh ? `泄G${dragTier}` : `Drag ${dragTier}`);
         }
         if (showDepth) {
           const dpLbl = zh ? '钓深' : 'Depth';
@@ -4509,9 +4644,13 @@ export function createUI(game, engine) {
           if (!rbDepthSlider._dragging && Math.abs(+rbDepthSlider.value - depM) >= 0.05) rbDepthSlider.value = depM.toFixed(1);
           const dpTxt = `${depM.toFixed(1)}m`;
           if (rbDepthVal._t !== dpTxt) { rbDepthVal.textContent = dpTxt; rbDepthVal._t = dpTxt; }
+          cruiseBits.push(`${depM.toFixed(1)}m`);
         }
+        const cruiseTxt = `${cruiseBits.join(' · ')} ${cruiseFolded ? '▾' : '▴'}`;
+        if (cruiseSummaryBtn._t !== cruiseTxt) { cruiseSummaryBtn.textContent = cruiseTxt; cruiseSummaryBtn._t = cruiseTxt; }
       } else {
         if (F.setControlDockActive) F.setControlDockActive(false);
+        fishbar.classList.remove('cruise-folded');
       }
     }
 
@@ -4622,9 +4761,16 @@ export function createUI(game, engine) {
     // sea module puts beside it never ends up underneath it
     // the sounder finds fish; with one on the line a small screen needs the room instead
     const sea = game.modeId === 'sea' && playing && !((narrow || shortLandscape) && fightingNow);
+    const sonarFolded = hudPods.isFolded('sonar', { W, H, playing, fighting: fightingNow });
     setCls(sonar, 'hidden', !sea);
+    sonar.classList.toggle('pod-minimized', !!(sea && sonarFolded));
     if (sea && m) {
       sonarView.draw(m, dt);
+      const feed = m.sonarFeed ? m.sonarFeed() : null;
+      const depthTxt = feed && Number.isFinite(feed.bottom) ? `${feed.bottom.toFixed(1)}m` : '';
+      const sonarBadge = `${zh ? '📡 声呐' : '📡 Sonar'}${depthTxt ? ` ${depthTxt}` : ''}${sonarFolded ? ` ${zh ? '[展开+]' : '[Expand+]'}` : ''}`;
+      sonarMiniBtn.textContent = sonarFolded ? (zh ? '展开+' : 'Expand+') : '−';
+      sonarMiniLabel.textContent = sonarBadge;
     }
     // the flasher is how you find the fish; once one is on the line a small screen needs the
     // room for the fight instead
@@ -4658,8 +4804,16 @@ export function createUI(game, engine) {
 
     const ice = !!(game.modeId === 'ice' && playing && m && m.flasher && !['drill', 'augerOut', 'hand', 'tipland'].includes(m.state)
       && !((narrow || shortLandscape) && fightingNow));
+    const flasherFolded = hudPods.isFolded('flasher', { W, H, playing, fighting: fightingNow });
     setCls(flasher, 'hidden', !ice);
+    flasher.classList.toggle('pod-minimized', !!(ice && flasherFolded));
     if (ice) drawFlasher(m.flasher, dt);
+    if (ice && m && m.flasher) {
+      const flDepth = Number.isFinite(m.flasher.bottom) ? `${m.flasher.bottom.toFixed(1)}m` : '';
+      const flBadge = `${zh ? '🧊 冰显' : '🧊 Flasher'}${flDepth ? ` ${flDepth}` : ''}${flasherFolded ? ` ${zh ? '[展开+]' : '[Expand+]'}` : ''}`;
+      flasherMiniBtn.textContent = flasherFolded ? (zh ? '展开+' : 'Expand+') : '−';
+      flasherMiniLabel.textContent = flBadge;
+    }
 
     if (hud.classList.contains('dim')) return;
     /* ---- placing: the play first, then the corners, the dock, and the movable pieces ---- */
@@ -4691,6 +4845,7 @@ export function createUI(game, engine) {
       }
     }
     const pad = narrow ? 10 : 16;
+    const toCss = (px) => Math.round(px / Math.max(hudScale * pageCssZoomOf(), 0.2));
     const dockRoom = Math.round(W - pad - (pipC ? Math.min(W, pipC.cx + pipC.r + 10) : 0));
 
     // Check delayed hysteresis timers before deciding whether cached HUD geometry is still valid
@@ -4720,7 +4875,7 @@ export function createUI(game, engine) {
     const devChipEl = document.getElementById('devchip');
     const devStatsEl = document.getElementById('devstats');
     const moreOpen = !rail.more.classList.contains('hidden') || !metabar.more.classList.contains('hidden');
-    const makeHudKey = (tinyFlag) => `${W}|${H}|${narrow ? 1 : 0}|${portrait ? 1 : 0}|${shortLandscape ? 1 : 0}|${game.modeId || ''}|${m ? m.state : ''}|${fightingNow ? 1 : 0}|${revealingNow ? 1 : 0}|${touchNow ? 1 : 0}|${pipQX}|${pipQY}|${pipQR}|${tinyFlag ? 1 : 0}|${railPeek ? 1 : 0}|${rail.el.className}|${sea ? 1 : 0}|${showRailToggle ? 1 : 0}|${card.classList.contains('on') ? 1 : 0}|${chumChip.classList.contains('hidden') ? 0 : 1}|${tl.childElementCount}|${devChipEl ? 1 : 0}|${devStatsEl && !devStatsEl.classList.contains('hidden') ? 1 : 0}|${hudGeomRev}`;
+    const makeHudKey = (tinyFlag) => `${W}|${H}|${narrow ? 1 : 0}|${portrait ? 1 : 0}|${shortLandscape ? 1 : 0}|${game.modeId || ''}|${m ? m.state : ''}|${fightingNow ? 1 : 0}|${revealingNow ? 1 : 0}|${touchNow ? 1 : 0}|${pipQX}|${pipQY}|${pipQR}|${tinyFlag ? 1 : 0}|${railPeek ? 1 : 0}|${rail.el.className}|${sea ? 1 : 0}|${showRailToggle ? 1 : 0}|${card.classList.contains('on') ? 1 : 0}|${chumChip.classList.contains('hidden') ? 0 : 1}|${tl.childElementCount}|${devChipEl ? 1 : 0}|${devStatsEl && !devStatsEl.classList.contains('hidden') ? 1 : 0}|${hudGeomRev}|${hudScale}|${hudPods.isZen() ? 1 : 0}|${tlFoldedNow ? 1 : 0}|${railDrawerFolded ? 1 : 0}|${fishbar.classList.contains('cruise-folded') ? 1 : 0}|${sonarFolded ? 1 : 0}|${flasherFolded ? 1 : 0}`;
     const hudKey = makeHudKey(railTiny);
 
     // Validate top-left column overlap against crit using cached rect in pure JS (0 DOM reads!)
@@ -4743,21 +4898,24 @@ export function createUI(game, engine) {
       // Cache miss (resize / mode / fighting / 8px PiP step / content update): measure & write once
       setCls(ledger, 'row', narrow);
       const lr = ledger.getBoundingClientRect();
-      metabar.fit(Math.round(narrow || portrait ? W - 2 * pad : Math.min(W * 0.58, W - 2 * pad)));
-      const mbTop = Math.round(lr.bottom + (narrow ? 6 : 10));
-      if (metabar._top !== mbTop) { metabar.el.style.top = `${mbTop}px`; metabar._top = mbTop; }
+      metabar.fit(Math.round((narrow || portrait ? W - 2 * pad : Math.min(W * 0.58, W - 2 * pad)) / Math.max(0.72, hudScale)));
+      const mbTop = Math.round(lr.bottom + (narrow ? 16 : 22));
+      if (metabar._top !== mbTop) { metabar.el.style.top = `${toCss(mbTop)}px`; metabar._top = mbTop; }
       const mbOn = vis(metabar.el) && metabar.el.offsetWidth > 2;
       const mbr = mbOn ? rectOf(metabar.el) : rect(W - pad, lr.bottom, 0, 0);
 
-      if (!rail.el.classList.contains('tiny')) rail._wideW = rail.el.offsetWidth;
+      const railRectBase = rectOf(rail.el);
+      if (!rail.el.classList.contains('tiny')) rail._wideW = railRectBase.r - railRectBase.x;
       const wantTiny = narrow || ((rail._wideW || 0) > dockRoom - 8 && dockRoom > 40);
       if (wantTiny && !rail.el.classList.contains('tiny')) { rail._wideT = 0; rail.el.classList.add('tiny'); }
-      const railW = Math.max(56, rail.el.offsetWidth) + 10;
+      const railRectNow = rectOf(rail.el);
+      const railW = Math.max(56, railRectNow.r - railRectNow.x) + 10;
 
-      const tlTop2 = narrow || portrait ? Math.round(mbr.b + 6) : pad;
-      if (tl._top !== tlTop2) { tl.style.top = `${tlTop2}px`; tl._top = tlTop2; }
+      const tlTop2 = narrow || portrait ? Math.round(mbr.b + 12) : pad;
+      if (tl._top !== tlTop2) { tl.style.top = `${toCss(tlTop2)}px`; tl._top = tlTop2; }
       const tlMax = Math.round(narrow ? W - 2 * pad - railW : Math.max(220, W - Math.max(lr.width, mbr.r - mbr.x) - 3 * pad - 12));
-      if (tl._mw !== tlMax) { tl.style.maxWidth = `${tlMax}px`; tl._mw = tlMax; }
+      const tlScaledMax = Math.round(tlMax / Math.max(0.72, hudScale));
+      if (tl._mw !== tlScaledMax) { tl.style.maxWidth = `${tlScaledMax}px`; tl._mw = tlScaledMax; }
 
       {
         const over = () => {
@@ -4775,12 +4933,13 @@ export function createUI(game, engine) {
       const mobR = mobObs.find((o) => o.id === 'br');
       const safeB = touchNow ? mobRig.insets().bottom : 0;
       const sr = vis(sonar) ? rectOf(sonar) : null;
-      const railLeft = W - 12 - rail.el.offsetWidth;
+      const railLeft = W - 12 - (railRectNow.r - railRectNow.x);
       const bandBot = Math.round(Math.min(mobR ? mobR.y - 12 : H - pad - safeB - (touchNow ? 96 : 100) - 14, sr && sr.r > railLeft + 2 ? sr.y - 12 : 1e4));
-      rail.fit(Math.max(60, bandBot - bandTop));
-      const rh = rail.el.offsetHeight;
+      rail.fit(Math.max(60, bandBot - bandTop) / Math.max(0.72, hudScale));
+      const railRectFit = rectOf(rail.el);
+      const rh = Math.max(0, railRectFit.b - railRectFit.y);
       const rtop = Math.round(bandTop + Math.max(0, (bandBot - bandTop - rh) / 2));
-      if (rail._top !== rtop) { rail.el.style.top = `${rtop}px`; rail._top = rtop; }
+      if (rail._top !== rtop) { rail.el.style.top = `${toCss(rtop)}px`; rail._top = rtop; }
 
       for (const d of [rail, metabar]) {
         if (d.more.classList.contains('hidden')) continue;
@@ -4804,8 +4963,8 @@ export function createUI(game, engine) {
       if (!railToggle.classList.contains('hidden')) {
         const rtRight = rr.r > 2 ? clamp(W - rr.r, 10, Math.max(10, W - 130)) : 12;
         const rtTop = rr.b > 2 ? Math.max(mbr.b + 6, rr.y - 42) : Math.max(mbr.b + 8, 96);
-        railToggle.style.top = `${Math.round(rtTop)}px`;
-        railToggle.style.right = `${Math.round(rtRight)}px`;
+        railToggle.style.top = `${toCss(rtTop)}px`;
+        railToggle.style.right = `${toCss(rtRight)}px`;
         fixedBase.push(rectOf(railToggle));
       }
       if (mbOn) { const m2 = { ...mbr, id: 'metabar' }; fixedBase.push(m2); }
@@ -4857,6 +5016,36 @@ export function createUI(game, engine) {
       railW: hudGeomCache.railW
     };
     layout.solve(dt, ctx);
+    {
+      const podEls = [tl, ledger, metabar.el, rail.el, fishbar, bc, sonar];
+      const boxes = [];
+      for (const el of podEls) {
+        if (!vis(el)) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width < 2 || r.height < 2) continue;
+        boxes.push({ el, x: r.left, y: r.top, r: r.right, b: r.bottom, id: el.id });
+      }
+      const hit = (a, b) => Math.min(a.r, b.r) - Math.max(a.x, b.x) > 2 && Math.min(a.b, b.b) - Math.max(a.y, b.y) > 2;
+      const boxOf = (id) => boxes.find((b) => b.id === id);
+      const tlB = boxOf('tl'), fb = boxOf('fishbar'), ld = boxOf('ledger'), mb = boxOf('metabar'), rl = boxOf('rail'), bcB = boxOf('bc');
+      if (fb && tlB && hit(fb, tlB)) {
+        applyHudPos(fishbar, null, tlB.b + 10);
+      }
+      if (mb && ld && hit(mb, ld)) {
+        applyHudPos(metabar.el, null, ld.b + 12);
+      }
+      if (rl && mb && hit(rl, mb)) {
+        applyHudPos(rail.el, null, mb.b + 10);
+      }
+      let bcHide = false;
+      if (bcB) {
+        for (const other of boxes) {
+          if (other.el === bc) continue;
+          if (hit(bcB, other)) { bcHide = true; break; }
+        }
+      }
+      setCls(bc, 'hud-overlap-hide', bcHide);
+    }
     // the inset's caption gives way to the float itself, and to anything the layout had to
     // put on top of it
     if (pipRect) {
@@ -4946,6 +5135,14 @@ export function createUI(game, engine) {
      echo (hard returns are wide and bright, with a second echo under them), bait clouds at the
      fish layers, single fish as arches (an arch is what a cone sees as a fish passes through
      it), and the jig's own trace in amber. */
+  window.addEventListener('keydown', (e) => {
+    if (e.code !== 'Tab' || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+    const playing = game.state === 'play' && !ui.screen;
+    if (!playing || ui.modalOpen || game.photo || game.uiBlock) return;
+    if (isTypingFocus(e.target) || isTypingFocus(document.activeElement)) return;
+    e.preventDefault();
+    toggleZenHud();
+  });
   window.addEventListener('keydown', (e) => {
     if (e.code === 'KeyC' && game.mode && game.modeId === 'lure') { game.mode.lureCam = !game.mode.lureCam; }
   });

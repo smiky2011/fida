@@ -6,6 +6,8 @@
    createMapArt({ SPOTS, spotOpen, lang, onPick }) -> { svg, select(id), refresh() }
 */
 
+import { getGlobalForecast, renderForecastBanner } from './liveevents_slimshi.js';
+
 const NS = 'http://www.w3.org/2000/svg';
 const W = 1000, H = 680;
 const FRAME = { x0: 30, y0: 30, x1: 970, y1: 650 };
@@ -1857,6 +1859,17 @@ export function createMapArt({ SPOTS, spotOpen, lang, onPick, intro = true }) {
   function select(id) {
     current = id;
     for (const [pid, p] of pinEls) p.g.classList.toggle('on', pid === id);
+    setTimeout(() => {
+      const sideEl = document.querySelector('#map .side');
+      if (sideEl) {
+        const existing = sideEl.querySelector('.fida-forecast-banner');
+        if (existing) existing.remove();
+        const forecast = getGlobalForecast();
+        if (forecast.spots.includes(id)) {
+          sideEl.insertAdjacentHTML('afterbegin', renderForecastBanner(lang === 'zh'));
+        }
+      }
+    }, 50);
   }
   function refresh() {
     for (const [id, p] of pinEls) {

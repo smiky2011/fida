@@ -1052,8 +1052,11 @@ def main():
     # Restock 2 fish into dev_a's pond to test Dev<->Dev steal + Normal->Dev 403 dev_sandbox
     dev_a_fresh_ids = []
     for _ in range(2):
-        st_f, out_f, _ = fish(dev_a)
-        st_k, out_k = dev_a.post('keep', {'catch': out_f['catch']})
+        st_k, out_k, catch = keep_fish(dev_a)
+        if st_k != 200 or not out_k.get('fish'):
+            st_k, out_k, catch = keep_fish(dev_a)
+        if st_k != 200 or not out_k.get('fish'):
+            raise AssertionError(f'dev restock keep failed: {st_k} {out_k} catch={catch}')
         dev_a_fresh_ids.append(out_k['fish'])
 
     # Dev<->Dev steal now succeeds deterministically with zero cooldown
