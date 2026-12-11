@@ -665,6 +665,19 @@ function ensureWealthStyles() {
     @media (max-width: 360px){
       #wealth-hub-slimshi .wh-tab{flex-basis:100%;}
     }
+    #wealth-hub-slimshi .wh-legal-slimshi{
+      display:flex;flex-wrap:wrap;gap:6px;align-items:center;
+      margin-top:4px;padding-top:10px;border-top:1px solid rgba(176,138,60,.22);
+    }
+    #wealth-hub-slimshi .wh-legal-slimshi .legal-chip-slimshi,
+    #wealth-hub-slimshi .wh-legal-slimshi a,
+    #wealth-hub-slimshi .wh-legal-slimshi button{
+      flex:1 1 auto;min-height:28px !important;min-width:28px;padding:4px 10px;
+      border-radius:999px;font-size:12px;font-weight:700;line-height:1.2;
+      text-decoration:none;text-align:center;cursor:pointer;
+      color:#6e4206;background:linear-gradient(180deg,#fffdf6,#f3e4c4);
+      border:1px solid rgba(176,138,60,.28);box-shadow:0 1px 0 #fff inset;
+    }
   `;
   document.head.append(st);
 }
@@ -951,6 +964,17 @@ export function openWealthHub({ ui, game, initialTab = 'earn' } = {}) {
     if (boutique.busy) return;
     boutique.busy = slot;
     paintBody();
+    const portal = typeof window !== 'undefined' && window.__fida && window.__fida.portal;
+    if (portal && typeof portal.requestRewardedAd === 'function') {
+      let rewarded = false;
+      try { rewarded = await portal.requestRewardedAd({ reason: slot }); } catch (_) { rewarded = false; }
+      if (!rewarded) {
+        boutique.busy = '';
+        paintBody();
+        toast(ui, '激励内容未完成，未发放补给。', 'Rewarded supply was not completed.', 'bad');
+        return;
+      }
+    }
     const r = await socialApi('iaa_reward_claim', { slot }, { timeout: 9000, retries: 1 });
     boutique.busy = '';
     if (!r || !r.ok) {
@@ -1376,6 +1400,21 @@ export function openWealthHub({ ui, game, initialTab = 'earn' } = {}) {
     bodyHost.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
     paper.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
 
+    const legalFoot = h('nav', { class: 'wh-legal-slimshi legal-foot-slimshi', id: 'wealth-legal-slimshi', 'aria-label': Z('合规与适龄', 'Compliance') },
+      h('a', { class: 'legal-chip-slimshi', href: './privacy_slimshi.html', target: '_blank', rel: 'noopener' }, Z('隐私政策', 'Privacy')),
+      h('a', { class: 'legal-chip-slimshi', href: './terms_slimshi.html', target: '_blank', rel: 'noopener' }, Z('用户协议', 'Terms')),
+      h('a', { class: 'legal-chip-slimshi', href: './refund_slimshi.html', target: '_blank', rel: 'noopener' }, Z('退款说明', 'Refunds')),
+      h('button', {
+        type: 'button',
+        class: 'legal-chip-slimshi cadpa',
+        'data-cadpa-open': '1',
+        onclick: () => {
+          playClick();
+          if (ui.openCadpaModal) ui.openCadpaModal();
+        }
+      }, Z('适龄提示 CADPA 12+', 'CADPA 12+'))
+    );
+
     paper.append(
       h('p', { class: 'wh-kicker' }, 'FIDA WEALTH HUB'),
       h('div', { class: 'wh-title-row' },
@@ -1387,7 +1426,8 @@ export function openWealthHub({ ui, game, initialTab = 'earn' } = {}) {
       )),
       banner,
       tabs,
-      bodyHost
+      bodyHost,
+      legalFoot
     );
 
     syncTabs();

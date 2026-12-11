@@ -280,7 +280,34 @@ export function audioTap(fn) { tap = fn; }
 export function setSound(on, vol = volume) {
   enabled = !!on;
   volume = finClamp(vol, 0, 1.5, 0.7);
+  if (adMuteDepth > 0) return;
   if (master && ctx) safeTarget(master.gain, enabled ? volume : 0, ctx.currentTime, 0.1);
+}
+
+let adMuteDepth = 0;
+let adMutePrevEnabled = true;
+let adMuteSuspended = false;
+
+export function setAdAudioMute(mute) {
+  if (mute) {
+    if (adMuteDepth === 0) {
+      adMutePrevEnabled = enabled;
+      if (ctx) {
+        adMuteSuspended = ctx.state === 'running';
+        try { if (adMuteSuspended) ctx.suspend(); } catch (_) { /* closed */ }
+      }
+      if (master && ctx) safeTarget(master.gain, 0, ctx.currentTime, 0.04);
+    }
+    adMuteDepth += 1;
+    return;
+  }
+  adMuteDepth = Math.max(0, adMuteDepth - 1);
+  if (adMuteDepth > 0) return;
+  if (ctx && adMuteSuspended) {
+    try { ctx.resume(); } catch (_) { /* closed */ }
+  }
+  adMuteSuspended = false;
+  if (master && ctx) safeTarget(master.gain, (adMutePrevEnabled && enabled) ? volume : 0, ctx.currentTime, 0.08);
 }
 
 /* Play a cached texture AudioBuffer once with full AudioParam guards */

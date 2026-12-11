@@ -782,6 +782,10 @@ export function createArenaSystem({ game, ui, social, apiCall, refreshMe }) {
   function showPodium(room, force = false) {
     if (!room || (!force && state.podiumShownFor === room.roomId)) return;
     state.podiumShownFor = room.roomId;
+    try {
+      const portal = typeof window !== 'undefined' && window.__fida && window.__fida.portal;
+      if (portal && typeof portal.happyTime === 'function') portal.happyTime();
+    } catch (_) { /* optional */ }
     ui.modal((paper) => {
       paper.id = 'arena-podium-slimshi';
       paper.append(

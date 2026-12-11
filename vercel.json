@@ -34,7 +34,7 @@
       ]
     },
     {
-      "source": "/(index\\.html|css_slimshi/.*\\.css)",
+      "source": "/(index\\.html|privacy_slimshi\\.html|terms_slimshi\\.html|refund_slimshi\\.html|css_slimshi/.*\\.css)",
       "headers": [
         {
           "key": "Cache-Control",

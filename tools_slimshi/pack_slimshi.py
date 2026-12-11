@@ -4,6 +4,7 @@ python3 pack_slimshi.py OUTDIR                      # as before: private share b
 python3 pack_slimshi.py OUTDIR --public             # public edition: names from release_slimshi/public_names_slimshi.json
 python3 pack_slimshi.py OUTDIR --public --web       # + font subset, offline worker, manifest, host headers, itch.io zip
 python3 pack_slimshi.py OUTDIR --public --web --portal crazygames   # + the portal SDK hooks (off by default)
+python3 pack_slimshi.py OUTDIR --target web|itch|crazygames|poki|steam --no-zip  # channel capsules (legal pages / SDK / Steam wrapper)
 python3 pack_slimshi.py OUTDIR --public --desktop   # folder for the Electron wrapper (release_slimshi/desktop_slimshi)
 python3 pack_slimshi.py OUTDIR --public --with-server  # + server_slimshi/ code (no data) and the server launcher, for a VPS
 python3 pack_slimshi.py OUTDIR --public --web --webp  # + every image under assets_slimshi as WebP (~half the weight)
@@ -39,14 +40,22 @@ ap.add_argument('--public', action='store_true')
 ap.add_argument('--web', action='store_true')
 ap.add_argument('--desktop', action='store_true')
 ap.add_argument('--portal', choices=['crazygames', 'poki'])
+ap.add_argument('--target', choices=['web', 'itch', 'crazygames', 'poki', 'steam'])
 ap.add_argument('--no-zip', action='store_true')
 ap.add_argument('--with-server', action='store_true')
 ap.add_argument('--webp', action='store_true')
 ap.add_argument('--names', default=None)
 ap.add_argument('--acorn', default='/root/.cache/fida_release_cache_slimshi/npm_slimshi/node_modules')
 A = ap.parse_args()
-if A.portal and not A.web:
-    sys.exit('--portal needs --web')
+if A.portal and not A.web and A.target not in ('crazygames', 'poki', 'web', 'itch', 'steam'):
+    sys.exit('--portal needs --web (or --target crazygames|poki)')
+if A.target in ('crazygames', 'poki') and not A.portal:
+    A.portal = A.target
+PORTAL_SDK_URL = {
+    'crazygames': 'https://sdk.crazygames.com/crazygames-sdk-v3.js',
+    'poki': 'https://game-cdn.poki.com/scripts/v2/poki-sdk.js',
+}
+LEGAL_PAGES = ('privacy_slimshi.html', 'terms_slimshi.html', 'refund_slimshi.html')
 if A.with_server and (A.web or A.desktop):
     sys.exit('--with-server is for a self-hosted server build; --web and --desktop builds run offline')
 
@@ -101,6 +110,15 @@ for k in KEEP:
         print(f'note: {k} is not in the game folder yet, skipped')
     else:
         sys.exit(f'missing from the game folder: {k}')
+
+# Public reviewer legal pages: always pack when present so web/itch/Vercel hosts stay 200 OK.
+# Default `pack_slimshi.py OUT --no-zip` stays backwards-compatible (extra HTML only, no missing-asset refs).
+for legal in LEGAL_PAGES:
+    src = GAME / legal
+    if src.is_file():
+        shutil.copy2(src, DEST / legal)
+    elif A.target in ('web', 'itch', 'crazygames', 'poki', 'steam'):
+        problems.append(f'missing legal page: {legal}')
 
 # ---------- public edition: names and comments (proven token by token, or the pack stops)
 pe = None
@@ -326,6 +344,15 @@ if A.desktop:
     page = page.replace('</body>', '<script src="./steam_hook_slimshi.js" defer></script>\n</body>', 1)
     (DEST / 'index.html').write_text(page, encoding='utf-8')
 
+# Channel --target crazygames|poki without --web: inject the official host SDK into the COPY only.
+if A.portal:
+    packed_page = (DEST / 'index.html').read_text(encoding='utf-8')
+    sdk_url = PORTAL_SDK_URL.get(A.portal)
+    if sdk_url and sdk_url not in packed_page:
+        packed_page = packed_page.replace('</head>', f'<script src="{sdk_url}"></script>\n</head>', 1)
+        (DEST / 'index.html').write_text(packed_page, encoding='utf-8')
+        print(f'injected {A.portal} portal SDK into packed index.html (repo index.html untouched)')
+
 # ---------- nothing that should stay at home
 forbidden = re.compile(r'(^|/)(tools_slimshi/(?!serve_slimshi\.py$)|data_slimshi|\.aihub_key|\.env[^/]*|[^/]*\.(?:key|pem|db|sqlite3?|md))(/|$)'
                        r'|(^|/)[a-z]+lab_slimshi\.html$|(^|/)scanview_slimshi\.html$')
@@ -443,6 +470,90 @@ to another browser or machine.
 (OUT / 'start_windows_slimshi.bat').write_bytes(bat.encode())
 (OUT / 'README_slimshi.txt').write_text(readme)
 
+if A.target == 'steam':
+    wrap = OUT / 'steam_wrapper_slimshi'
+    if wrap.exists():
+        shutil.rmtree(wrap)
+    wrap.mkdir(parents=True)
+    game_folder = DEST.name
+    (wrap / 'package.json').write_text(json.dumps({
+        'name': 'fida-waters-steam-slimshi',
+        'productName': TITLE_EN,
+        'version': '1.26.0',
+        'private': True,
+        'license': 'UNLICENSED',
+        'description': f'{TITLE} Steam/Electron WebGL launcher',
+        'main': 'electron_main_slimshi.js',
+        'author': 'Fida studio'
+    }, indent=2), encoding='utf-8')
+    (wrap / 'electron_main_slimshi.js').write_text(f"""/* Steamworks/Electron wrapper: serves the packed game over 127.0.0.1 and opens a WebGL window.
+   F11 or Alt+Enter toggles fullscreen. Repo game files are never mutated. */
+const {{ app, BrowserWindow, Menu }} = require('electron');
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const {{ pathToFileURL }} = require('node:url');
+
+const GAME = path.join(__dirname, '..', {json.dumps(game_folder)});
+const MIME = {{
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
+  '.glb': 'model/gltf-binary', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.hdr': 'application/octet-stream'
+}};
+
+function serve(req, res) {{
+  try {{
+    const url = new URL(req.url, 'http://127.0.0.1');
+    let rel = decodeURIComponent(url.pathname);
+    if (rel === '/' || rel === '') rel = '/index.html';
+    const full = path.normalize(path.join(GAME, rel));
+    if (!full.startsWith(GAME + path.sep) && full !== GAME) {{
+      res.writeHead(403); res.end('forbidden'); return;
+    }}
+    fs.readFile(full, (err, buf) => {{
+      if (err) {{ res.writeHead(404); res.end('not found'); return; }}
+      const ext = path.extname(full).toLowerCase();
+      res.writeHead(200, {{ 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': 'no-store' }});
+      res.end(buf);
+    }});
+  }} catch (e) {{
+    res.writeHead(500); res.end('error');
+  }}
+}}
+
+function createWindow(port) {{
+  const win = new BrowserWindow({{
+    width: 1600, height: 900, minWidth: 960, minHeight: 540, backgroundColor: '#0d2226',
+    title: {json.dumps(TITLE_EN)}, autoHideMenuBar: true, show: false,
+    webPreferences: {{ contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false }}
+  }});
+  win.once('ready-to-show', () => win.show());
+  win.webContents.on('did-finish-load', () => {{
+    win.webContents.executeJavaScript('window.__FIDA_STEAM__ = true;').catch(() => {{}});
+  }});
+  win.webContents.on('before-input-event', (e, input) => {{
+    if (input.type !== 'keyDown') return;
+    if (input.key === 'F11' || (input.alt && input.key === 'Enter')) {{
+      win.setFullScreen(!win.isFullScreen());
+      e.preventDefault();
+    }}
+  }});
+  win.loadURL('http://127.0.0.1:' + port + '/index.html?portal=steam&dev=0');
+  return win;
+}}
+
+app.whenReady().then(() => {{
+  Menu.setApplicationMenu(null);
+  const server = http.createServer(serve);
+  server.listen(0, '127.0.0.1', () => {{
+    const port = server.address().port;
+    createWindow(port);
+  }});
+}});
+app.on('window-all-closed', () => app.quit());
+""".replace('{json.dumps(game_folder)}', json.dumps(game_folder)).replace('{json.dumps(TITLE_EN)}', json.dumps(TITLE_EN)), encoding='utf-8')
+    print(f'steam wrapper -> {wrap}')
+
 zips = []
 if not A.no_zip and not problems and not left and not missing:
     kind = 'public' if A.public else 'share'
@@ -470,7 +581,7 @@ files = [f for f in DEST.rglob('*') if f.is_file()]
 size = sum(f.stat().st_size for f in files)
 longest = max(len(f.relative_to(DEST).as_posix()) for f in files)
 report = {
-    'dest': str(DEST), 'public': A.public, 'web': A.web, 'desktop': A.desktop, 'portal': A.portal,
+    'dest': str(DEST), 'public': A.public, 'web': A.web, 'desktop': A.desktop, 'portal': A.portal, 'target': A.target,
     'files': len(files), 'bytes': size, 'largest_file_bytes': max(f.stat().st_size for f in files), 'longest_path': longest,
     'fonts': font_note, 'webp': webp_stats, 'missing_assets': missing, 'problems': problems, 'leftover_names': left,
     'texture_unknown_origin': tex_unknown, 'zips': {str(z): z.stat().st_size for z in zips},
@@ -479,6 +590,9 @@ report = {
 }
 (OUT / 'pack_report_slimshi.json').write_text(json.dumps(report, ensure_ascii=False, indent=1))
 print(f'packed {len(files)} files, {size / 1e6:.1f} MB -> {DEST}')
+if A.target in ('crazygames', 'poki') or A.portal:
+    print(f'CrazyGames limits: files {len(files)} / 1500 ({"OK" if len(files) <= 1500 else "OVER"}), '
+          f'size {size / 1e6:.1f} / 250 MB ({"OK" if size <= 250e6 else "OVER"})')
 for z in zips:
     print(f'zip {z.stat().st_size / 1e6:.1f} MB -> {z}')
 print(f'largest file {report["largest_file_bytes"] / 1e6:.1f} MB, longest path {longest} chars')

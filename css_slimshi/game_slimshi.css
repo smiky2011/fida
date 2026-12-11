@@ -2333,6 +2333,80 @@ body.photo-on #hud, body.photo-on #devstats, body.photo-on #devchip, body.photo-
   .fida-wf-omni-copy b { font-size: 12.5px; }
 }
 
+/* ---------- SW v26 legal / CADPA chips (title, settings, wealth hub) ---------- */
+.legal-foot-slimshi {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--sl-line-2, rgba(92,122,152,.14));
+}
+.legal-foot-stack-slimshi { flex-direction: column; align-items: stretch; }
+.legal-foot-stack-slimshi .btn { min-height: 36px; min-width: 28px; justify-content: center; }
+.legal-chip-slimshi {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 26px;
+  min-width: 28px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(176, 138, 60, .28);
+  background: linear-gradient(180deg, #fffdf6, #f3e4c4);
+  color: #6e4206;
+  font-family: var(--serif);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: .02em;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+  box-shadow: 0 1px 0 #fff inset;
+  white-space: nowrap;
+}
+.legal-chip-slimshi.cadpa { background: linear-gradient(180deg, #e8f6ee, #cfe8d8); color: #135847; border-color: rgba(19,88,71,.22); }
+button.legal-chip-slimshi { appearance: none; }
+#title .title-legal-slimshi,
+#title-legal-slimshi {
+  position: relative;
+  z-index: 3;
+  flex: none;
+  margin: 0 0 4px;
+  padding: 4px 0 0;
+  justify-content: center;
+  border-top: 0;
+  pointer-events: auto;
+}
+#settings .legal-foot-slimshi { margin-top: 12px; }
+.legal-kicker-slimshi {
+  margin: 0 0 4px;
+  font-size: 11.5px;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: #8a5a12;
+  font-weight: 700;
+}
+.cadpa-list-slimshi { margin: 8px 0 12px; padding-left: 1.15em; color: var(--ink-2); font-size: 14px; line-height: 1.55; }
+#cadpa-age-modal-slimshi, #legal-sheet-slimshi { width: min(520px, 100%); }
+@media (max-height: 500px) and (min-aspect-ratio: 6/5) {
+  #title .title-legal-slimshi { margin: 0; gap: 4px; padding: 0; }
+  #title .legal-chip-slimshi { min-height: 26px; min-width: 28px; padding: 3px 8px; font-size: 11px; }
+  #title .title-portal { max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 92px); }
+}
+@media (max-width: 480px) {
+  #title .legal-chip-slimshi { min-height: 26px; }
+}
+@media (pointer: coarse) {
+  #title .legal-chip-slimshi,
+  #settings .legal-chip-slimshi,
+  #wealth-hub-slimshi .legal-chip-slimshi {
+    min-height: 28px;
+    min-width: 28px;
+  }
+}
+
 
 
 

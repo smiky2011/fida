@@ -31,6 +31,7 @@ import { setFishAssetMutationDefer, flushDeferredFishAssetWork, setFishPerfHints
 import { installQualityAdvisor } from './quality_advisor_slimshi.js';
 import { showCuteSceneLoader } from './fishloader_slimshi.js';
 import { installGamepadSlimshi, updateGamepadSlimshi } from './gamepad_slimshi.js';
+import { installPortalSdk } from './portalsdk_slimshi.js';
 
 const params = new URLSearchParams(location.search);
 if (params.get('lang')) profile.settings.lang = params.get('lang');
@@ -503,6 +504,7 @@ window.game = game;
 window.ui = ui;
 window.__fida = {
   engine, game, ui, profile, input, THREE, bus, photo, meta, music, sfx, gamepad,
+  portal: null,
   step(n = 1, dt = 1 / 30) {
     const out = [];
     for (let i = 0; i < n; i++) { const a = performance.now(); frame(a, dt); out.push(Math.round(performance.now() - a)); }
@@ -526,6 +528,7 @@ window.__fida = {
     };
   }
 };
+installPortalSdk();
 function ensureOptionalSystems() {
   if (!optionalSystemsPromise) {
     optionalSystemsPromise = loadOptionalSystems().catch((err) => {

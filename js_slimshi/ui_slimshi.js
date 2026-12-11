@@ -752,6 +752,80 @@ export function createUI(game, engine) {
   }
 
   ui.enterFromTitle = () => { initAudio(); sfx.click(); profile.identity ? enterDefaultSpotFromTitle() : ui.identity(); };
+
+  function openCadpaModal() {
+    modal((paper) => {
+      paper.id = 'cadpa-age-modal-slimshi';
+      const zh = zhNow();
+      paper.append(
+        h('p', { class: 'legal-kicker-slimshi' }, 'CADPA · 12+'),
+        h('h2', {}, zh ? '12+ 适龄提示' : '12+ Age Guidance'),
+        h('p', { class: 'note' }, zh
+          ? 'Fida 钓场是绿色休闲垂钓模拟：无血腥、无赌博、无随机开箱。请合理安排游戏时间，理性消费。'
+          : 'Fida Waters is a green leisure angling simulation: no blood, no gambling, no lootboxes. Take breaks and spend only what you choose.'),
+        h('ul', { class: 'cadpa-list-slimshi' },
+          h('li', {}, zh ? '内容：模拟钓鱼、庭院鱼塘、图鉴与料理，不含暴力或恐怖。' : 'Content: simulated angling, courtyard ponds, fish log and cooking — no gore or horror.'),
+          h('li', {}, zh ? '消费：精品馆展示确定权益与定价；铜钱与物品不可兑现实金。' : 'Spend: boutique SKUs are listed up front; coins and items never cash out.'),
+          h('li', {}, zh ? '时间：建议每小时起身活动，未满 14 岁请在监护人陪同下游玩。' : 'Time: stretch each hour; under-14s should play with a guardian.'),
+          h('li', {}, zh ? '国内小游戏通道将接入实名防沉迷；海外对应 PEGI-12 休闲分级。' : 'Mainland mini-game builds use real-name anti-addiction; overseas rating is PEGI-12 leisure.')
+        ),
+        h('div', { class: 'legal-foot-slimshi' },
+          h('a', { class: 'legal-chip-slimshi', href: './privacy_slimshi.html', target: '_blank', rel: 'noopener' }, zh ? '隐私政策' : 'Privacy'),
+          h('a', { class: 'legal-chip-slimshi', href: './terms_slimshi.html', target: '_blank', rel: 'noopener' }, zh ? '用户协议' : 'Terms'),
+          h('a', { class: 'legal-chip-slimshi', href: './refund_slimshi.html', target: '_blank', rel: 'noopener' }, zh ? '退款说明' : 'Refunds')
+        )
+      );
+    });
+  }
+
+  function openLegalSheet() {
+    modal((paper) => {
+      paper.id = 'legal-sheet-slimshi';
+      const zh = zhNow();
+      paper.append(
+        h('p', { class: 'legal-kicker-slimshi' }, zh ? '协议与隐私' : 'Terms & Privacy'),
+        h('h2', {}, zh ? '合规说明' : 'Compliance'),
+        h('p', { class: 'note' }, zh
+          ? '以下页面可在无登录墙下阅读，供渠道审核与玩家查阅。'
+          : 'These pages are public — for store reviewers and players, with no login wall.'),
+        h('div', { class: 'legal-foot-slimshi legal-foot-stack-slimshi' },
+          h('a', { class: 'btn', href: './privacy_slimshi.html', target: '_blank', rel: 'noopener' }, zh ? '隐私政策 Privacy' : 'Privacy Policy'),
+          h('a', { class: 'btn', href: './terms_slimshi.html', target: '_blank', rel: 'noopener' }, zh ? '用户协议 Terms' : 'Terms of Use'),
+          h('a', { class: 'btn', href: './refund_slimshi.html', target: '_blank', rel: 'noopener' }, zh ? '退款说明 Refunds' : 'Refund Policy'),
+          h('button', { type: 'button', class: 'btn seal', 'data-cadpa-open': '1', onclick: () => { sfx.click(); openCadpaModal(); } }, zh ? '12+ 适龄提示 CADPA' : '12+ CADPA Guide')
+        )
+      );
+    });
+  }
+
+  function legalBar({ compact = false, id = '' } = {}) {
+    const zh = zhNow();
+    if (compact) {
+      return h('nav', { class: 'legal-foot-slimshi title-legal-slimshi', id: id || 'title-legal-slimshi', 'aria-label': zh ? '适龄与协议' : 'Age and terms' },
+        h('button', {
+          type: 'button',
+          class: 'legal-chip-slimshi cadpa',
+          id: 'title-cadpa-slimshi',
+          'data-cadpa-open': '1',
+          onclick: () => { sfx.click(); openCadpaModal(); }
+        }, zh ? '12+ 适龄提示' : '12+ Age'),
+        h('button', {
+          type: 'button',
+          class: 'legal-chip-slimshi',
+          id: 'title-legal-trigger-slimshi',
+          onclick: () => { sfx.click(); openLegalSheet(); }
+        }, zh ? '协议与隐私' : 'Terms & Privacy')
+      );
+    }
+    return h('nav', { class: 'legal-foot-slimshi', id: id || undefined, 'aria-label': zh ? '合规与适龄' : 'Compliance' },
+      h('a', { class: 'legal-chip-slimshi', href: './privacy_slimshi.html', target: '_blank', rel: 'noopener' }, zh ? '隐私政策' : 'Privacy'),
+      h('a', { class: 'legal-chip-slimshi', href: './terms_slimshi.html', target: '_blank', rel: 'noopener' }, zh ? '用户协议' : 'Terms'),
+      h('a', { class: 'legal-chip-slimshi', href: './refund_slimshi.html', target: '_blank', rel: 'noopener' }, zh ? '退款说明' : 'Refunds'),
+      h('button', { type: 'button', class: 'legal-chip-slimshi cadpa', 'data-cadpa-open': '1', onclick: () => { sfx.click(); openCadpaModal(); } }, zh ? '适龄提示 CADPA 12+' : 'CADPA 12+')
+    );
+  }
+  ui.openCadpaModal = openCadpaModal;
+
   ui.title = () => {
     game.state = 'idle';
     const t = T();
@@ -797,6 +871,7 @@ export function createUI(game, engine) {
           h('div', { class: 'title-pills' }, pills.map((p) => h('span', { class: 'tpill' }, p)))),
         portal
       ),
+      legalBar({ compact: true, id: 'title-legal-slimshi' }),
       h('div', { class: 'credits' }, zh ? '水面、鱼群、天气与声响均实时演算。' : 'Water, fish, weather, and sound run live in real time.')
     );
     setScreen(el);
@@ -3855,6 +3930,7 @@ export function createUI(game, engine) {
   /* settings: display/sound, control/feel customization, swim clock/weather, tutorials, & save */
   ui.settings = () => {
     modal((p) => {
+      p.id = 'settings';
       const body = h('div');
       const title = h('h2');
       p.append(title, body);
@@ -4013,7 +4089,9 @@ export function createUI(game, engine) {
           row(s.reset, h('div', { class: 'acts' },
             confirmReset
               ? [h('span', { class: 'warn' }, s.resetConfirm), h('button', { class: 'btn seal', onclick: () => { resetProfile(); location.reload(); } }, Z('确定清空', 'Yes, clear it')), h('button', { class: 'btn', onclick: () => { confirmReset = false; paint(); } }, Z('算了', 'Cancel'))]
-              : h('button', { class: 'btn', onclick: () => { confirmReset = true; paint(); } }, s.reset)))
+              : h('button', { class: 'btn', onclick: () => { confirmReset = true; paint(); } }, s.reset))),
+          h('div', { class: 'set-sec' }, Z('合规与适龄', 'Compliance & Age')),
+          legalBar({ id: 'settings-legal-slimshi' })
         );
       }
       paint();
