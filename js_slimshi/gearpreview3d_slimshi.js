@@ -724,40 +724,15 @@ function buildHookObject(meta = {}, scale = 1) {
 }
 
 function makeMinnowPreview() {
-  const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 0.72, 12, 24), new THREE.MeshPhysicalMaterial({
-    color: 0xa5d4ec, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.04,
-    iridescence: 0.75, iridescenceIOR: 1.5, iridescenceThicknessRange: [120, 480], metalness: 0.18
-  }));
-  body.rotation.z = Math.PI / 2;
-  body.scale.set(1.0, 0.72, 0.72);
-  applyOptionalCustomStem(body.material, 'map', 'lure_holofoil_scale_flash_uv', { repeat: [2, 1], srgb: true, onApply: (m) => { m.color.setHex(0xffffff); } });
-  body.material.normalMap = customNormalTex('lure_holofoil_microfacet_normal_map', { repeat: [2, 1] });
-  body.material.normalScale = new THREE.Vector2(0.34, 0.34);
-  const back = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.68, 8, 16), new THREE.MeshPhysicalMaterial({
-    color: 0x4b6986, roughness: 0.16, clearcoat: 1, iridescence: 0.45
-  }));
-  back.rotation.z = Math.PI / 2;
-  back.scale.set(1.02, 0.34, 0.64);
-  back.position.y = 0.08;
-  const lip = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.13, 0.016), new THREE.MeshPhysicalMaterial({
-    color: 0xf4fbff, transparent: true, opacity: 0.62, roughness: 0.04, transmission: 0.52, thickness: 0.04, ior: 1.49
-  }));
-  lip.rotation.set(0.2, 0.34, 0.28);
-  lip.position.set(0.42, -0.04, 0.02);
-  const tail = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.24, 4), new THREE.MeshPhysicalMaterial({ color: 0xe7f4fb, transparent: true, opacity: 0.66, roughness: 0.16, side: THREE.DoubleSide }));
-  tail.rotation.z = -Math.PI / 2;
-  tail.position.set(-0.48, 0, 0);
-  for (const side of [-1, 1]) {
-    const eye = typeof lureEye === 'function' ? lureEye(0.038, 0xf2a622) : new THREE.Mesh(new THREE.SphereGeometry(0.038, 12, 10), new THREE.MeshPhysicalMaterial({ color: 0xf2a622, metalness: 0.9, roughness: 0.1, clearcoat: 1 }));
-    eye.rotation.x = side > 0 ? 0 : Math.PI;
-    eye.position.set(0.28, 0.02, side * 0.12);
-    g.add(eye);
+  const wrap = new THREE.Group();
+  const lr = createLure('minnow');
+  const g = lr && lr.group ? lr.group : lr;
+  if (g) {
+    g.rotation.y = Math.PI / 2;
+    g.scale.setScalar(11.6);
+    wrap.add(g);
   }
-  const bellyTreble = makeTreble(0.46, 0xbcc7d2); bellyTreble.position.set(-0.04, -0.18, 0);
-  const tailTreble = makeTreble(0.40, 0xbcc7d2); tailTreble.position.set(-0.34, -0.14, 0);
-  g.add(body, back, lip, tail, bellyTreble, tailTreble);
-  return g;
+  return wrap;
 }
 
 function makePopperPreview() {

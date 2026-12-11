@@ -32,7 +32,7 @@ function injectArenaStyles() {
     #arena-modal-slimshi.arena-paper,#arena-room-slimshi.arena-paper{display:flex;flex-direction:column;gap:12px;max-width:min(980px,100%);}
     .arena-kicker{font-size:12px;font-weight:700;color:#7a5418;letter-spacing:.06em;text-transform:uppercase}
     .arena-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:10px;padding:12px 14px;border-radius:18px;background:linear-gradient(135deg,#fff9f0 0%,#edf6ff 58%,#eef9f2 100%);border:1px solid rgba(183,139,71,.24)}
-    .arena-head h2{margin:0;font:700 24px/1.1 var(--serif);color:#16334d}
+    .arena-head h2{margin:0;font:700 20px/1.1 var(--serif);color:#16334d}
     .arena-head p{margin:6px 0 0;font-size:13px;line-height:1.55;color:#47657f}
     .arena-badges,.arena-row,.arena-acts,.arena-live-grid,.arena-shop-grid,.arena-room-grid,.arena-seg,.arena-create-grid{display:flex;flex-wrap:wrap;gap:8px}
     .arena-badge,.arena-pill,.arena-slot small,.arena-mini{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;border:1px solid rgba(68,101,132,.18);background:#fff;font-size:12px;color:#35546d}
@@ -83,6 +83,18 @@ function injectArenaStyles() {
       #arena-hud-slimshi{top:72px;left:10px;right:10px}
       #arena-hud-slimshi .arena-hud-card{min-width:0;max-width:none}
       .arena-create-grid,.arena-room-grid,.arena-grid{grid-template-columns:1fr}
+    }
+    .arena-body{min-width:0;display:flex;flex-direction:column;gap:inherit}
+    @media (max-height:500px){
+      .arena-head{padding:6px 10px;gap:6px}
+      .arena-head h2{font-size:18px}
+      .arena-head p{margin:2px 0 0;font-size:12px}
+      #arena-modal-slimshi.arena-paper{gap:6px}
+      .arena-body,.arena-grid,.arena-room-grid,.arena-create-grid{min-height:55dvh}
+    }
+    @media (max-height:640px){
+      .arena-head h2{font-size:19px}
+      .arena-body,.arena-grid,.arena-room-grid,.arena-create-grid{min-height:55dvh}
     }
   `;
   document.head.appendChild(st);
@@ -713,7 +725,7 @@ export function createArenaSystem({ game, ui, social, apiCall, refreshMe }) {
     state.modal.close = ui.modal((paper, close) => {
       paper.id = 'arena-modal-slimshi';
       paper.classList.add('arena-paper');
-      const body = h('div', {});
+      const body = h('div', { class: 'arena-body' });
       state.modal = { paper, close, body };
       paper.append(body);
       renderModalBody();

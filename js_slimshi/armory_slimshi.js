@@ -57,6 +57,27 @@ const CATEGORIES = [
   ['landing', '⑤ 起鱼利器', '⑤ Landing Gear']
 ];
 
+function expandArmorySearchHay(raw) {
+  const s = String(raw || '').toLowerCase();
+  const extra = [];
+  if (/minnow|米诺|jerkbait|plug/.test(s)) extra.push('米诺', 'minnow', '拟饵', '硬饵', 'plug', 'jerkbait');
+  if (/softbait|软虫|grub/.test(s)) extra.push('软虫', '软饵', '拟饵', 'softbait');
+  if (/popper|波爬|pencil|铅笔/.test(s)) extra.push('波爬', 'popper', '拟饵', '水面');
+  if (/spinner|亮片/.test(s)) extra.push('亮片', 'spinner', '拟饵');
+  if (/\bvib\b|lipless/.test(s)) extra.push('vib', '拟饵');
+  if (/jig|铁板|metal jig/.test(s)) extra.push('铁板', 'jig', '拟饵', '海钓');
+  if (/bloodworm|红虫|\bred\b/.test(s)) extra.push('红虫', 'bloodworm', '鱼饵', '饵');
+  if (/worm|蚯蚓/.test(s)) extra.push('蚯蚓', '鱼饵', '饵');
+  if (/corn|玉米/.test(s)) extra.push('玉米', '鱼饵', '饵');
+  if (/dough|商品饵|面饵/.test(s)) extra.push('商品饵', '面饵', '鱼饵', '饵');
+  if (/float|浮漂|立漂|孔雀|herabuna|红黄|红绿|红白|红橙|红黑|荧橙|漂尾/.test(s)) extra.push('浮漂', '立漂', '漂', 'herabuna', '调漂');
+  if (/line|主线|尼龙|pe12|pe |号 ·|0\.\d号|\d+\.0号|20号|氟碳|carbon line/.test(s)) extra.push('碳线', '主线', '线', '渔线', '尼龙', '氟碳', 'pe');
+  if (/reel|渔轮|纺车|水滴|鼓轮/.test(s)) extra.push('轮', '渔轮', 'reel');
+  if (/rod|竿|调 |尺段/.test(s)) extra.push('竿', '鱼竿', '碳布');
+  if (/fly|毛钩|若虫|飘带|干蝇/.test(s)) extra.push('飞蝇', '毛钩', '拟饵');
+  return `${s} ${extra.join(' ')}`.trim().toLowerCase();
+}
+
 function rigStepCategoryForMode(modeId) {
   return modeId === 'lure' || modeId === 'fly' ? 'lures' : 'hooks';
 }
@@ -251,7 +272,7 @@ function ensureArmoryStyles() {
     .arm-title-wrap h2 {
       margin: 0;
       font-family: var(--brush);
-      font-size: 24px;
+      font-size: 20px;
       font-weight: 400;
       line-height: 1.32;
       letter-spacing: 0.02em;
@@ -295,25 +316,59 @@ function ensureArmoryStyles() {
       transform: translateY(-1px);
     }
     .arm-search-wrap {
+      position: relative;
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 3px 10px;
+      padding: 3px 36px 3px 10px;
       border-radius: 999px;
       background: #ffffff;
       border: 1px solid rgba(18, 40, 62, 0.12);
-      min-width: 148px;
-      max-width: 220px;
-      flex: 0 1 200px;
+      min-width: 168px;
+      max-width: 280px;
+      min-height: 32px;
+      flex: 1 1 220px;
     }
     .arm-search-in {
       border: 0;
       outline: none;
       background: transparent;
       width: 100%;
+      min-height: 32px;
+      height: 32px;
       font-family: var(--sl-ui-font, var(--serif));
-      font-size: 12px;
+      font-size: 13px;
       color: var(--sl-ink, #1d3a50);
+    }
+    .arm-search-in::-webkit-search-cancel-button {
+      -webkit-appearance: none;
+      appearance: none;
+      display: none;
+    }
+    .arm-search-clear {
+      position: absolute;
+      right: 4px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 28px;
+      height: 28px;
+      min-width: 28px;
+      min-height: 28px;
+      padding: 0;
+      border: 0;
+      border-radius: 50%;
+      background: var(--sl-wash, #e6f0fa);
+      color: var(--sl-ink-2, #3d6487);
+      font-size: 16px;
+      line-height: 1;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+    }
+    .arm-search-clear[hidden] { display: none !important; }
+    .arm-search-clear:hover { background: #e3f0fb; color: var(--sl-ink, #1d3a50); }
+    .arm-gear-card.arm-search-hit {
+      box-shadow: 0 0 0 2px var(--sl-accent-fill, #8cbde8), 0 10px 22px -12px rgba(29,58,80,.22);
     }
     /* v3 2-Pane Master-Detail Atelier Split (Desktop & Landscape >= 860px) */
     .arm-atelier-chrome {
@@ -384,8 +439,11 @@ function ensureArmoryStyles() {
     .arm-colorway-swatches .arm-cw-swatch {
       flex: 0 0 auto;
       padding: 4px 10px;
+      min-height: 26px;
+      min-width: 26px;
+      box-sizing: border-box;
       border-radius: 999px;
-      font-size: 11px;
+      font-size: 11.5px;
       font-weight: 650;
       cursor: pointer;
       border: 1px solid rgba(18,40,62,0.15);
@@ -437,9 +495,36 @@ function ensureArmoryStyles() {
         flex: 1 1 160px;
       }
     }
+    @media (max-height: 500px) {
+      #ui .modal > #armory.paper.arm-paper {
+        padding: 6px 10px 8px;
+        height: calc(100dvh - 10px);
+        max-height: calc(100dvh - 10px);
+      }
+      .arm-head { padding: 0 38px 3px 2px; }
+      .arm-title-wrap h2 { font-size: 18px; }
+      .arm-wf-ctxbar { padding: 0 38px 3px 2px; }
+      .arm-banner-slot { display: none; }
+      .arm-atelier-chrome { gap: 4px; }
+      .arm-atelier-split, .arm-catalog-pane, .arm-scroll {
+        min-height: 55dvh;
+      }
+      .arm-root { gap: 4px; }
+    }
+    @media (max-height: 640px) {
+      #ui .modal > #armory.paper.arm-paper { padding: 8px 12px 8px; }
+      .arm-title-wrap h2 { font-size: 19px; }
+      .arm-atelier-split { min-height: 55dvh; }
+    }
     .arm-head-right .sl-accent-picker {
       padding: 4px 8px;
       gap: 6px;
+    }
+    .arm-head-right .sl-accent-auto {
+      min-height: 26px;
+      min-width: 26px;
+      padding: 4px 10px;
+      box-sizing: border-box;
     }
     .arm-head-right .sl-accent-dot {
       width: 15px;
@@ -561,7 +646,7 @@ function ensureArmoryStyles() {
       box-shadow: 0 2px 8px -2px rgba(20, 42, 64, 0.16), 0 0 0 1px rgba(183, 217, 244, 0.68);
     }
     .arm-mpill-live {
-      font-size: 10.5px;
+      font-size: 11.5px;
       line-height: 1.32;
       padding: 1px 6px;
       border-radius: 999px;
@@ -752,7 +837,7 @@ function ensureArmoryStyles() {
       justify-content: space-between;
       gap: 6px;
       min-width: 0;
-      font-size: 11px;
+      font-size: 11.5px;
       font-weight: 650;
       line-height: 1.35;
       color: var(--rc-deep);
@@ -764,7 +849,7 @@ function ensureArmoryStyles() {
       min-width: 0;
     }
     .arm-rc-edit {
-      font-size: 10.5px;
+      font-size: 11.5px;
       font-weight: 700;
       line-height: 1.32;
       opacity: .76;
@@ -783,7 +868,7 @@ function ensureArmoryStyles() {
       font-variant-numeric: tabular-nums;
     }
     .arm-rc-sub {
-      font-size: 11px;
+      font-size: 11.5px;
       line-height: 1.35;
       color: var(--sl-ink-2, #3d6487);
       min-width: 0;
@@ -996,7 +1081,7 @@ function ensureArmoryStyles() {
       background: rgba(253, 239, 220, .92);
       border: 1px solid rgba(214, 168, 108, .45);
       color: #9a5718;
-      font-size: 11px;
+      font-size: 11.5px;
       font-weight: 700;
       font-variant-numeric: tabular-nums;
     }
@@ -1012,7 +1097,7 @@ function ensureArmoryStyles() {
       padding: 2px 9px;
       border-radius: 999px;
       font-family: var(--sl-ui-font, var(--serif));
-      font-size: 11px;
+      font-size: 11.5px;
       font-weight: 650;
       line-height: 1.35;
       white-space: nowrap;
@@ -1039,7 +1124,7 @@ function ensureArmoryStyles() {
       top: 8px;
       right: 8px;
       padding: 2px 8px;
-      font-size: 10.5px;
+      font-size: 11.5px;
     }
 
     /* Right-Hand Hero Showcase Info & Telemetry */
@@ -1170,7 +1255,7 @@ function ensureArmoryStyles() {
       border: 1px solid rgba(18, 40, 62, 0.07);
     }
     .arm-preview-callout b {
-      font-size: 11px;
+      font-size: 11.5px;
       font-weight: 650;
       line-height: 1.34;
       color: var(--sl-ink-3, #5f82a3);
@@ -1326,7 +1411,10 @@ function ensureArmoryStyles() {
       line-height: 1.35;
       white-space: nowrap;
       cursor: pointer;
-      padding: 4px 12px;
+      padding: 5px 12px;
+      min-height: 26px;
+      min-width: 26px;
+      box-sizing: border-box;
       transition: transform .2s cubic-bezier(0.22, 1, 0.36, 1), background-color .18s ease;
     }
     .arm-jump:hover {
@@ -1470,7 +1558,7 @@ function ensureArmoryStyles() {
       border: 1px solid rgba(18, 40, 62, 0.07);
       color: var(--sl-ink-2, #3d6487);
       font-family: 'Inter', var(--serif);
-      font-size: 11px;
+      font-size: 11.5px;
       font-weight: 600;
       line-height: 1.35;
       font-variant-numeric: tabular-nums;
@@ -3055,7 +3143,7 @@ export function openArmory(ui, game, opts = {}, initialCat = '') {
     const cardEl = h('div', {
       class: `cell arm-gear-card ${active ? 'on' : ''} ${isSelected ? 'is-selected' : ''} ${shouldAnimateCards ? 'is-entering' : ''}`.trim(),
       'data-preview-key': previewKey,
-      'data-search-hay': `${String(title || '')} ${summary || ''} ${(preview && preview.subtitle) || ''}`.toLowerCase(),
+      'data-search-hay': expandArmorySearchHay(`${String(title || '')} ${summary || ''} ${(preview && preview.subtitle) || ''} ${previewKey}`),
       tabindex: '0',
       onmousedown: (e) => {
         if (e.target && e.target.closest && e.target.closest('input, select')) return;
@@ -3202,19 +3290,44 @@ export function openArmory(ui, game, opts = {}, initialCat = '') {
     const topChrome = h('div', { class: 'arm-atelier-chrome' }, bannerHost, topBarHost, rigBarHost);
 
     const catsHost = h('div', { class: 'arm-cats-slot' });
+    const searchClear = h('button', {
+      type: 'button',
+      id: 'armory-search-clear-slimshi',
+      class: 'arm-search-clear',
+      'aria-label': Z('清空搜索', 'Clear search'),
+      hidden: true,
+      onclick: (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        searchQuery = '';
+        searchInput.value = '';
+        searchClear.hidden = true;
+        applySearchFilter();
+      }
+    }, '×');
     const searchInput = h('input', {
       type: 'search',
+      id: 'armory-search-slimshi',
       class: 'arm-search-in',
-      placeholder: Z('搜索竿/轮/线/饵…', 'Search gear…'),
+      autocomplete: 'off',
+      spellcheck: 'false',
+      enterkeyhint: 'search',
+      placeholder: Z('🔍 搜竿 / 轮 / 线 / 漂 / 拟饵 / 鱼饵…', '🔍 Search rod / reel / line / float / lure / bait…'),
       'aria-label': Z('搜索装备', 'Search gear'),
       oninput: (e) => {
+        const prev = searchQuery;
         searchQuery = (e.currentTarget.value || '').trim().toLowerCase();
-        applySearchFilter();
+        searchClear.hidden = !searchQuery;
+        const needExpand = !!(searchQuery && (!prev || cat !== 'all'));
+        if (searchQuery && cat !== 'all') cat = 'all';
+        if (needExpand) paint({ preserveScroll: true });
+        else applySearchFilter();
       }
     });
     const searchWrap = h('label', { class: 'arm-search-wrap' },
-      h('span', { 'aria-hidden': 'true', style: 'font-size:12px;opacity:.65' }, '🔍'),
-      searchInput
+      h('span', { 'aria-hidden': 'true', style: 'font-size:13px;opacity:.65' }, '🔍'),
+      searchInput,
+      searchClear
     );
     const catalogToolbar = h('div', { class: 'arm-catalog-toolbar' }, catsHost, searchWrap);
 
@@ -3242,13 +3355,22 @@ export function openArmory(ui, game, opts = {}, initialCat = '') {
 
     function applySearchFilter() {
       const q = searchQuery;
+      if (searchClear) searchClear.hidden = !q;
       for (const card of sectionsHost.querySelectorAll('.arm-gear-card')) {
         if (!q) {
           card.style.display = '';
+          card.classList.remove('arm-search-hit');
         } else {
           const hay = (card.dataset.searchHay || card.textContent || '').toLowerCase();
-          card.style.display = hay.includes(q) ? '' : 'none';
+          const hit = hay.includes(q);
+          card.style.display = hit ? '' : 'none';
+          card.classList.toggle('arm-search-hit', hit);
         }
+      }
+      for (const grid of sectionsHost.querySelectorAll('.arm-card-grid, .arm-wide-grid')) {
+        const cards = [...grid.querySelectorAll('.arm-gear-card')];
+        const any = !q || cards.some((c) => c.style.display !== 'none');
+        grid.style.display = any ? '' : 'none';
       }
     }
 
@@ -4765,8 +4887,8 @@ export function openArmory(ui, game, opts = {}, initialCat = '') {
           if (searchQuery) applySearchFilter();
           window.requestAnimationFrame(() => {
             if (myPaintToken !== paintAllToken || !sectionsHost.isConnected) return;
-            if (step3Cat === 'lures') renderLuresAndFliesSection(sectionsHost);
-            else renderHooksAndFloatSection(sectionsHost);
+            if (searchQuery || step3Cat === 'hooks') renderHooksAndFloatSection(sectionsHost);
+            if (searchQuery || step3Cat === 'lures') renderLuresAndFliesSection(sectionsHost);
             if (searchQuery) applySearchFilter();
             window.requestAnimationFrame(() => {
               if (myPaintToken !== paintAllToken || !sectionsHost.isConnected) return;

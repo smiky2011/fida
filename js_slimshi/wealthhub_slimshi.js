@@ -409,7 +409,7 @@ function ensureWealthStyles() {
     }
     #wealth-hub-slimshi .wh-title-ico svg{width:28px;height:28px;display:block;}
     #wealth-hub-slimshi h2.wh-title{
-      margin:2px 0 0;font-size:clamp(22px,5.4vw,30px);font-weight:700;letter-spacing:.04em;
+      margin:2px 0 0;font-size:clamp(18px,4.2vw,21px);font-weight:700;letter-spacing:.04em;
       color:var(--ink,#13283b);line-height:1.25;min-width:0;
     }
     #wealth-hub-slimshi .wh-lead{
@@ -509,7 +509,7 @@ function ensureWealthStyles() {
     #wealth-hub-slimshi .wh-ribbon{
       position:absolute;top:10px;right:10px;
       min-height:22px;padding:2px 8px;border-radius:999px;
-      background:#b3352a;color:#fffaf2;font-size:10.5px;font-weight:700;letter-spacing:.04em;
+      background:#b3352a;color:#fffaf2;font-size:11.5px;font-weight:700;letter-spacing:.04em;
     }
     #wealth-hub-slimshi .wh-ribbon.gold{
       background:linear-gradient(180deg,#e8c872,#b5832e);color:#3f2a08;
@@ -608,7 +608,7 @@ function ensureWealthStyles() {
       box-shadow:0 1px 0 rgba(255,255,255,.92) inset;
     }
     #wealth-hub-slimshi .wh-store-price small{
-      display:block;font-size:11px;color:#7a6244;font-weight:600;
+      display:block;font-size:11.5px;color:#7a6244;font-weight:600;
     }
     #wealth-hub-slimshi .wh-store-desc{
       margin:0;font-size:12.5px;line-height:1.55;color:var(--ink-2,#244562);
@@ -652,9 +652,20 @@ function ensureWealthStyles() {
       #wealth-hub-slimshi .wh-tabs{border-radius:16px;}
       #wealth-hub-slimshi .wh-tab{flex:1 1 calc(50% - 6px);white-space:normal;}
     }
+    @media (max-height: 500px){
+      #wealth-hub-slimshi.wh-paper{gap:6px;}
+      #wealth-hub-slimshi h2.wh-title{font-size:18px;}
+      #wealth-hub-slimshi .wh-banner{padding:6px;gap:4px;}
+      #wealth-hub-slimshi .wh-lead{display:none;}
+      #wealth-hub-slimshi .wh-body{min-height:55dvh;}
+    }
+    @media (max-height: 640px){
+      #wealth-hub-slimshi h2.wh-title{font-size:19px;}
+      #wealth-hub-slimshi .wh-body{min-height:55dvh;}
+    }
     @media (max-width: 420px), (max-height: 680px){
       #wealth-hub-slimshi.wh-paper{gap:8px;}
-      #wealth-hub-slimshi h2.wh-title{font-size:22px;}
+      #wealth-hub-slimshi h2.wh-title{font-size:20px;}
       #wealth-hub-slimshi .wh-banner{padding:8px;gap:6px;}
       #wealth-hub-slimshi .wh-stat{padding:8px 10px;}
       #wealth-hub-slimshi .wh-stat em{font-size:18px;}

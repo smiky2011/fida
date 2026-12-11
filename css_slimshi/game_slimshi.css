@@ -212,7 +212,7 @@ button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 #map .sheet { margin: 18px 0 18px 18px; padding: 14px; border-radius: 22px; display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
 #map .sheet > .m3d-root { min-height: 0 !important; height: 100%; }
 #map .sheet svg { flex: 1; width: 100%; height: 100%; min-height: 0; }
-#map .side { margin: 18px; padding: 20px 20px max(16px, env(safe-area-inset-bottom, 0px)); border-radius: 22px; display: flex; flex-direction: column; min-height: 0; min-width: 0; max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 36px); overflow: hidden; }
+#map .side { margin: 18px; padding: 20px 20px max(16px, env(safe-area-inset-bottom, 0px)); border-radius: 22px; display: flex; flex-direction: column; min-height: 0; min-width: 0; max-width: calc(100vw - 36px); box-sizing: border-box; max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 36px); overflow: hidden; overflow-x: hidden; }
 #map .side .scroll { flex: 1 1 auto; min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; display: flex; flex-direction: column; gap: 7px; padding-right: 4px; padding-bottom: 4px; }
 #map .side .kind { font-family: var(--serif); color: var(--ink-3); font-size: 12.5px; font-weight: 600; margin-top: 2px; }
 #map .side h3 { font-family: var(--brush); font-weight: 700; font-size: 36px; margin: 0; line-height: 1.08; color: var(--ink); letter-spacing: .04em; }
@@ -893,7 +893,7 @@ kbd.cap.touch { border-radius: 12px; border-bottom-width: 1px; font-family: var(
   background: linear-gradient(180deg, rgba(255, 255, 255, .95) 0%, color-mix(in srgb, var(--sl-bg, #f0f6fc) 90%, #ffffff) 100%);
   box-shadow: 0 2px 0 rgba(255,255,255,.94) inset, 0 24px 56px -16px rgba(14,32,52,.28);
   backdrop-filter: blur(18px) saturate(145%); -webkit-backdrop-filter: blur(18px) saturate(145%); }
-.aq-panel h2 { font-size: 24px; line-height: 1.25; margin-bottom: 4px; }
+.aq-panel h2 { font-size: 20px; line-height: 1.25; margin-bottom: 4px; }
 .aq-panel .aq-list { flex: 1 1 auto; min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; touch-action: pan-y; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; padding-bottom: 4px; }
 .aq-panel .aq-row { display: grid; grid-template-columns: 80px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 9px 11px; border: 0; border-radius: 15px; background: #ffffff; box-shadow: var(--sl-shadow-1); transition: transform .24s var(--sl-spring), box-shadow .18s ease, background .18s ease; will-change: transform, opacity; }
 .aq-panel .aq-row:hover { transform: translateY(-2px) scale(1.01); box-shadow: var(--sl-shadow-2); background: #ffffff; }
@@ -904,7 +904,7 @@ kbd.cap.touch { border-radius: 12px; border-bottom-width: 1px; font-family: var(
 .aq-panel .aq-row .b { display: flex; flex-direction: column; gap: 4px; }
 .aq-panel .aq-row .btn { padding: 5px 10px; font-size: 12.5px; min-height: 32px; }
 .aq-panel .aq-empty { flex: 1 1 auto; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; overscroll-behavior: contain; display: grid; place-items: center; text-align: center; padding: 14px 12px; border-radius: 16px; background: rgba(255,255,255,.68); color: var(--ink-2); font-family: var(--serif); line-height: 1.6; }
-.aq-panel .aq-empty b { display: block; font-family: var(--brush); font-weight: 700; font-size: 22px; letter-spacing: .04em; color: var(--ink); margin-bottom: 6px; }
+.aq-panel .aq-empty b { display: block; font-family: var(--brush); font-weight: 700; font-size: 18px; letter-spacing: .04em; color: var(--ink); margin-bottom: 6px; }
 .aq-panel .aq-foot { flex: none; position: relative; bottom: auto; display: flex; justify-content: flex-end; gap: 8px; padding: 10px 0 max(4px, env(safe-area-inset-bottom, 0px)); margin-top: 8px; border-top: 1px solid var(--sl-line-2, rgba(92,122,152,.14)); background: linear-gradient(180deg, rgba(252,254,255,0), rgba(252,254,255,.92) 20%, rgba(252,254,255,.99) 100%); z-index: 1; }
 @media (max-aspect-ratio: 1/1) {
   .aq-panel { top: auto; left: calc(8px + env(safe-area-inset-left, 0px)); right: calc(8px + env(safe-area-inset-right, 0px)); bottom: calc(8px + env(safe-area-inset-bottom, 0px)); width: auto; max-height: min(56dvh, calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 16px)); padding: 14px 14px max(14px, env(safe-area-inset-bottom, 0px)); }
@@ -1452,7 +1452,7 @@ body.photo-on #hud, body.photo-on #devstats, body.photo-on #devchip, body.photo-
 .aq-interactive-bar > .seg { flex: 1 1 auto; }
 .aq-row { cursor: pointer; transition: background .15s ease; }
 .aq-row.focused { background: rgba(45,107,92,.12); box-shadow: inset 3px 0 0 var(--jade); }
-.aq-tag { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; font-size: 11px; font-weight: 600; padding: 1.5px 7px 1.5px 3px; border-radius: 999px; background: var(--mint-soft, #e2f4ed); color: var(--mint-deep, #135847); vertical-align: middle; }
+.aq-tag { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; font-size: 11.5px; font-weight: 600; padding: 1.5px 7px 1.5px 3px; border-radius: 999px; background: var(--mint-soft, #e2f4ed); color: var(--mint-deep, #135847); vertical-align: middle; }
 .aq-tag.plain { padding: 1.5px 7px; background: var(--sl-wash, #e5effa); color: var(--ink-2); }
 
 /* Zen unobstructed 3D tank/pond viewing mode */
@@ -2692,6 +2692,50 @@ kbd.cap { font-size: var(--hud-fs-xs); height: 22px; min-width: 24px; }
 #hud #strike { width: 72px; height: 72px; }
 #hud.narrow #strike .w { font-size: var(--hud-fs-lg); }
 #hud #signal { font-size: var(--hud-fs-lg); }
+
+/* SW v31 secondary modal typography harmony + short-landscape scroll ergonomics */
+#ui .modal > #armory h2,
+#ui .modal > #dex h2,
+#ui .modal > #wealth-hub-slimshi h2,
+#ui .modal > #arena-modal-slimshi h2,
+#ui .modal > #social h2,
+#ui .modal > #fida-pet-wardrobe-slimshi h2,
+#aquarium .aq-panel h2 {
+  font-size: clamp(18px, 2.4vw, 21px);
+}
+#map .side h3 { font-size: clamp(18px, 2.4vw, 21px); }
+@media (max-height: 500px) {
+  #ui .modal > .paper {
+    padding: 10px 12px max(10px, env(safe-area-inset-bottom, 0px));
+  }
+  #map .side { padding: 8px 12px max(8px, env(safe-area-inset-bottom, 0px)); }
+  #map .side h3 { font-size: 18px; }
+  #map .side p { margin: 2px 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  #map .side .en { font-size: 12px; }
+  #map .side .acts { padding-top: 6px; margin-top: 4px; }
+  #map .side .scroll { min-height: 0; flex: 1 1 auto; }
+  #aquarium .aq-panel { padding: 8px 12px max(8px, env(safe-area-inset-bottom, 0px)); }
+  #aquarium .aq-panel h2 { font-size: 18px; }
+  #aquarium .aq-list { min-height: 0; flex: 1 1 auto; }
+  #aquarium .aq-foot { padding-top: 6px; margin-top: 4px; }
+  #social.so-panel,
+  .modal > .paper.so-panel { padding: 10px 14px max(10px, env(safe-area-inset-bottom, 0px)); }
+  #social .so-name, .so-panel .so-name { font-size: 18px; }
+  #social .so-body, .so-panel .so-body { min-height: 55dvh; }
+  #social .so-tabs, .so-panel .so-tabs { margin: 4px 0 8px; }
+}
+@media (max-height: 640px) {
+  #map .side h3 { font-size: 20px; }
+  #map .side .scroll,
+  #aquarium .aq-list {
+    min-height: 0;
+    flex: 1 1 auto;
+  }
+  #social .so-body,
+  .so-panel .so-body {
+    min-height: 55dvh;
+  }
+}
 
 @media (pointer: coarse) {
   #metabar .act { min-height: 40px; height: auto; }

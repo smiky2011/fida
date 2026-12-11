@@ -851,7 +851,7 @@ export function injectDexGuideStyles() {
     }
     .dg-title-group h2 {
       margin: 0 !important;
-      font-size: 24px !important;
+      font-size: 20px !important;
       line-height: 1.15;
       color: #13283a;
       text-shadow: 0 1px 0 rgba(255, 255, 255, 0.85);
@@ -936,7 +936,9 @@ export function injectDexGuideStyles() {
     .dg-smart-chip {
       border: 0;
       border-radius: 999px;
-      padding: 2.5px 10px;
+      padding: 4px 10px;
+      min-height: 26px;
+      min-width: 26px;
       font-size: 12.5px;
       font-weight: 600;
       background: var(--mint-soft, #e2f4ed);
@@ -945,6 +947,7 @@ export function injectDexGuideStyles() {
       display: inline-flex;
       align-items: center;
       gap: 4px;
+      box-sizing: border-box;
       transition: transform .24s var(--sl-spring, cubic-bezier(.34,1.56,.64,1)), background-color .18s ease, box-shadow .18s ease;
     }
     .dg-smart-chip:hover {
@@ -982,6 +985,8 @@ export function injectDexGuideStyles() {
       border: 0;
       border-radius: 999px;
       padding: 5px 11px;
+      min-height: 26px;
+      min-width: 26px;
       font-size: 12.5px;
       font-weight: 500;
       background: var(--sl-wash, #e6f0fa);
@@ -991,6 +996,7 @@ export function injectDexGuideStyles() {
       align-items: center;
       gap: 5px;
       line-height: 1.2;
+      box-sizing: border-box;
       font-variant-numeric: tabular-nums;
       transition: transform .24s var(--sl-spring, cubic-bezier(.34,1.56,.64,1)), background-color .18s ease, color .18s ease, box-shadow .18s ease;
     }
@@ -1021,7 +1027,7 @@ export function injectDexGuideStyles() {
     }
     .dg-cnt {
       font-style: normal;
-      font-size: 11px;
+      font-size: 11.5px;
       padding: 1px 6px;
       border-radius: 999px;
       background: rgba(255, 255, 255, 0.68);
@@ -1035,35 +1041,76 @@ export function injectDexGuideStyles() {
     .dg-pill.zero:not(.on) {
       opacity: 0.48;
     }
+    .dg-search-row {
+      display: flex;
+      align-items: center;
+      width: 100%;
+      min-width: 0;
+      margin: 2px 0 0;
+    }
     .dg-search-wrap {
-      margin-left: auto;
       position: relative;
       display: inline-flex;
       align-items: center;
+      flex: 1 1 auto;
+      min-width: 0;
+      max-width: 520px;
+      margin-left: 0;
     }
     .dg-search {
       border: 0;
       border-radius: 999px;
-      padding: 5px 12px 5px 28px;
-      width: 156px;
-      font-size: 12.5px;
+      padding: 6px 40px 6px 32px;
+      width: 100%;
+      min-width: 0;
+      min-height: 32px;
+      height: 32px;
+      font-size: 13px;
+      line-height: 1.25;
       background: #ffffff;
       color: var(--sl-ink, #1d3a50);
       box-shadow: 0 1px 6px -2px rgba(29, 58, 80, .14);
       outline: none;
-      transition: width .24s var(--sl-ease, ease), box-shadow .2s ease;
+      box-sizing: border-box;
+      transition: box-shadow .2s ease;
+    }
+    .dg-search::-webkit-search-cancel-button {
+      -webkit-appearance: none;
+      appearance: none;
+      display: none;
     }
     .dg-search:focus {
-      width: 192px;
       box-shadow: 0 0 0 2px var(--sl-accent-pastel, #b7d9f4);
     }
     .dg-search-ic {
       position: absolute;
       left: 10px;
-      font-size: 12px;
+      font-size: 13px;
       pointer-events: none;
       opacity: 0.65;
     }
+    .dg-search-clear {
+      position: absolute;
+      right: 4px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 28px;
+      height: 28px;
+      min-width: 28px;
+      min-height: 28px;
+      padding: 0;
+      border: 0;
+      border-radius: 50%;
+      background: var(--sl-wash, #e6f0fa);
+      color: var(--sl-ink-2, #3d6487);
+      font-size: 16px;
+      line-height: 1;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+    }
+    .dg-search-clear[hidden] { display: none !important; }
+    .dg-search-clear:hover { background: #ffffff; color: var(--sl-ink, #1d3a50); }
     .dg-divider-dot {
       width: 4px;
       height: 4px;
@@ -1232,7 +1279,7 @@ export function injectDexGuideStyles() {
       gap: 4px;
       padding: 2px 7px 2px 3px;
       border-radius: 999px;
-      font-size: 10px;
+      font-size: 11.5px;
       font-weight: 700;
       background: rgba(255, 255, 255, 0.92);
       color: var(--sl-ink-2, #3d6487);
@@ -1297,7 +1344,7 @@ export function injectDexGuideStyles() {
       bottom: 5px;
       padding: 1.5px 6px;
       border-radius: 999px;
-      font-size: 10px;
+      font-size: 11.5px;
       font-weight: 700;
       background: rgba(24, 52, 68, 0.78);
       color: #fff6dc;
@@ -1316,7 +1363,7 @@ export function injectDexGuideStyles() {
       text-overflow: ellipsis;
     }
     .dg-card-sub {
-      font-size: 11px;
+      font-size: 11.5px;
       color: var(--sl-ink-3, #6b92b8);
       white-space: nowrap;
       overflow: hidden;
@@ -1438,7 +1485,7 @@ export function injectDexGuideStyles() {
       bottom: 8px;
       padding: 3px 9px;
       border-radius: 999px;
-      font-size: 11px;
+      font-size: 11.5px;
       font-weight: 700;
       background: rgba(255, 255, 255, 0.92);
       color: var(--sl-ink, #1d3a50);
@@ -1459,7 +1506,7 @@ export function injectDexGuideStyles() {
     }
     .dg-hero-title-row h3 {
       margin: 0;
-      font-size: 22px;
+      font-size: 20px;
       font-weight: 800;
       color: var(--sl-ink, #1d3a50);
     }
@@ -1482,7 +1529,7 @@ export function injectDexGuideStyles() {
       gap: 2px;
     }
     .dg-pb-box span {
-      font-size: 11px;
+      font-size: 11.5px;
       color: var(--sl-ink-3, #6b92b8);
     }
     .dg-pb-box b {
@@ -1594,8 +1641,11 @@ export function injectDexGuideStyles() {
     .dg-go-mini {
       border: 0;
       border-radius: 999px;
-      padding: 3px 9px;
-      font-size: 11px;
+      padding: 4px 10px;
+      min-height: 26px;
+      min-width: 26px;
+      box-sizing: border-box;
+      font-size: 11.5px;
       font-weight: 600;
       background: var(--mint-soft, #e2f4ed);
       color: var(--mint-deep, #24806a);
@@ -1624,12 +1674,12 @@ export function injectDexGuideStyles() {
       box-shadow: 0 1px 0 rgba(255,255,255,.75) inset;
     }
     .dg-bait-chip .stars {
-      font-size: 11px;
+      font-size: 11.5px;
       letter-spacing: -0.5px;
       opacity: 0.9;
     }
     .dg-bait-chip .kind {
-      font-size: 10.5px;
+      font-size: 11.5px;
       opacity: 0.72;
       font-weight: 500;
     }
@@ -1851,7 +1901,7 @@ export function injectDexGuideStyles() {
       display: inline-flex;
       align-items: center;
       gap: 4px;
-      font-size: 11px;
+      font-size: 11.5px;
       font-weight: 700;
       padding: 1.5px 7px 1.5px 3px;
       border-radius: 999px;
@@ -1900,7 +1950,7 @@ export function injectDexGuideStyles() {
       background: linear-gradient(90deg, #43b894, #e5b75a);
     }
     .dg-medal-frac {
-      font-size: 11px;
+      font-size: 11.5px;
       font-weight: 600;
       color: var(--sl-ink-3, #385b7a);
       font-variant-numeric: tabular-nums;
@@ -2078,17 +2128,21 @@ export function injectDexGuideStyles() {
     }
     @media (max-height: 500px) {
       #ui .modal > .paper.fida-dex-paper {
-        max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 14px);
-        padding: 10px 12px max(14px, env(safe-area-inset-bottom, 0px));
-        border-radius: 20px;
+        max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 10px);
+        padding: 6px 10px max(8px, env(safe-area-inset-bottom, 0px));
+        border-radius: 16px;
       }
       #ui .modal > .paper.fida-dex-paper > .x {
-        top: 8px;
-        right: 10px;
+        top: 6px;
+        right: 8px;
+        width: 32px;
+        height: 32px;
+        min-width: 32px;
+        min-height: 32px;
       }
       .dg-banner {
-        padding: 9px 50px 9px 12px;
-        border-radius: 15px;
+        padding: 6px 42px 6px 10px;
+        border-radius: 12px;
       }
       .dg-title-group h2 {
         font-size: 18px !important;
@@ -2097,8 +2151,22 @@ export function injectDexGuideStyles() {
         display: none;
       }
       .dg-facets {
-        gap: 5px;
+        gap: 3px;
       }
+      .dg-prog-pill { padding: 3px 8px; font-size: 11.5px; }
+      .dg-mode-btn { padding: 4px 9px; }
+      .dg-workspace, .dg-gallery-col, .dg-gallery {
+        min-height: 55dvh;
+      }
+      .dg-wf-ctxbar { padding: 2px 0 4px; }
+    }
+    @media (max-height: 640px) {
+      #ui .modal > .paper.fida-dex-paper {
+        padding: 8px 12px max(10px, env(safe-area-inset-bottom, 0px));
+      }
+      .dg-banner { padding: 8px 46px 8px 11px; }
+      .dg-title-group h2 { font-size: 19px !important; }
+      .dg-workspace { min-height: 55dvh; }
     }
     @media (max-width: 640px) {
       #ui .modal > .paper.fida-dex-paper {
@@ -2138,9 +2206,12 @@ export function injectDexGuideStyles() {
       .dg-search-wrap {
         margin-left: 0;
         width: 100%;
+        max-width: none;
       }
       .dg-search {
         width: 100% !important;
+        min-height: 32px;
+        font-size: 13px;
       }
       .dg-workspace {
         gap: 10px;
@@ -2737,11 +2808,67 @@ export function createDexGuide(game, ui) {
     );
   }
 
+  function speciesSearchHay(id, sp) {
+    const parts = [id, sp.zh || '', sp.en || '', sp.look || '', sp.domain || '', sp.tipZh || '', sp.tipEn || ''];
+    const biome = speciesBiome(id, sp);
+    const eco = ECO_CATS.find((c) => c.id === biome);
+    if (eco) parts.push(eco.zh, eco.en, eco.id);
+    if (biome === 'ocean') parts.push('远海', '大洋', 'pelagic', 'open sea', 'reef', 'offshore');
+    for (const [sid, w] of Object.entries(sp.where || {})) {
+      if (!(Number(w) > 0)) continue;
+      parts.push(sid);
+      const sdef = spotMap.get(sid);
+      if (sdef) parts.push(sdef.zh || '', sdef.en || '');
+    }
+    for (const [bid, w] of Object.entries(sp.bait || {})) {
+      if (!(Number(w) > 0)) continue;
+      parts.push(bid);
+      const meta = BAIT_META[bid];
+      if (meta) parts.push(meta.zh, meta.en);
+    }
+    for (const [lid, w] of Object.entries(sp.lure || {})) {
+      if (!(Number(w) > 0)) continue;
+      parts.push(lid);
+      const meta = LURE_META[lid];
+      if (meta) parts.push(meta.zh, meta.en);
+    }
+    for (const [fid, w] of Object.entries(sp.fly || {})) {
+      if (!(Number(w) > 0)) continue;
+      parts.push(fid);
+      const meta = FLY_META[fid];
+      if (meta) parts.push(meta.zh, meta.en);
+    }
+    if (sp.ice && Object.keys(sp.ice).length) parts.push('冰钓', 'ice', 'jig');
+    if (sp.bait && Object.keys(sp.bait).length) parts.push('台钓', '口钓', 'float', '饵');
+    if (sp.lure && Object.keys(sp.lure).length) parts.push('路亚', '拟饵', 'lure');
+    if (sp.fly && Object.keys(sp.fly).length) parts.push('飞蝇钓', 'fly');
+    const rar = RARITY[sp.rarity] || RARITY[0];
+    if (rar) parts.push(rar.zh, rar.en);
+    parts.push('轻口', '黑漂', '顿口', '顶漂');
+    return parts.join(' ').toLowerCase();
+  }
+
+  function searchRank(id, sp, q) {
+    const needle = String(q || '').trim().toLowerCase();
+    if (!needle) return 9;
+    const zh = String(sp.zh || '').toLowerCase();
+    const en = String(sp.en || '').toLowerCase();
+    const idl = String(id || '').toLowerCase();
+    if (zh === needle || en === needle || idl === needle) return 0;
+    if (zh.startsWith(needle) || en.startsWith(needle) || idl.startsWith(needle)) return 1;
+    if (zh.includes(needle) || en.includes(needle) || idl.includes(needle)) return 2;
+    return 3;
+  }
+
   function matchesFilters(id, sp, overrides = {}) {
     const eco = overrides.eco !== undefined ? overrides.eco : state.eco;
     const spot = overrides.spot !== undefined ? overrides.spot : state.spot;
     const win = overrides.win !== undefined ? overrides.win : state.win;
     const q = (overrides.q !== undefined ? overrides.q : state.q).trim().toLowerCase();
+
+    if (q) {
+      return speciesSearchHay(id, sp).includes(q);
+    }
 
     if (eco === 'locked') {
       if (profile.dex && profile.dex[id]) return false;
@@ -2757,10 +2884,6 @@ export function createDexGuide(game, ui) {
       if (!speciesWindows(id, sp).includes(win)) return false;
     }
 
-    if (q) {
-      const hay = `${id} ${sp.zh} ${sp.en} ${sp.tipZh || ''} ${sp.tipEn || ''}`.toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
     return true;
   }
 
@@ -2849,21 +2972,45 @@ export function createDexGuide(game, ui) {
 
       const ecoRow = elH('div', { class: 'dg-facet-row' });
       const spotWinRow = elH('div', { class: 'dg-facet-row' });
+      const searchClear = elH('button', {
+        type: 'button',
+        id: 'dex-search-clear-slimshi',
+        class: 'dg-search-clear',
+        'aria-label': zh ? '清空搜索' : 'Clear search',
+        hidden: !String(state.q || '').trim(),
+        onclick: () => {
+          state.q = '';
+          state.eco = 'all';
+          state.spot = 'all';
+          state.win = 'all';
+          searchInput.value = '';
+          searchClear.hidden = true;
+          renderAll(false);
+        }
+      }, '×');
       const searchInput = elH('input', {
         type: 'search',
+        id: 'dex-search-slimshi',
         class: 'dg-search',
         value: state.q,
-        placeholder: zh ? '搜鱼名 / 饵料 / 习性…' : 'Search species or bait…',
+        autocomplete: 'off',
+        spellcheck: 'false',
+        enterkeyhint: 'search',
+        placeholder: zh ? '🔍 搜鱼名 / 钓场 / 钓法 / 推荐饵…' : '🔍 Search fish / swim / method / bait…',
+        'aria-label': zh ? '搜索图鉴' : 'Search dex',
         oninput: (e) => {
           state.q = e.currentTarget.value || '';
+          searchClear.hidden = !String(state.q).trim();
           renderAll(false);
         }
       });
       const searchWrap = elH('div', { class: 'dg-search-wrap' },
-        elH('span', { class: 'dg-search-ic' }, '🔍'),
-        searchInput
+        elH('span', { class: 'dg-search-ic', 'aria-hidden': 'true' }, '🔍'),
+        searchInput,
+        searchClear
       );
-      const searchRow = elH('div', { class: 'dg-search-row', style: { display: 'none' } });
+      const searchRow = elH('div', { class: 'dg-search-row' });
+      searchRow.append(searchWrap);
 
       facetsEl.append(ecoRow, spotWinRow, searchRow);
 
@@ -2998,13 +3145,8 @@ export function createDexGuide(game, ui) {
           }, `${cat.icon} ${zh ? cat.zh : cat.en}`, elH('i', { class: 'dg-cnt' }, cnt));
           ecoRow.append(btn);
         }
-        if (phoneLayout()) {
-          searchRow.style.display = 'flex';
-          if (searchWrap.parentElement !== searchRow) searchRow.append(searchWrap);
-        } else {
-          searchRow.style.display = 'none';
-          ecoRow.append(searchWrap);
-        }
+        searchRow.style.display = 'flex';
+        if (searchWrap.parentElement !== searchRow) searchRow.append(searchWrap);
 
         spotWinRow.innerHTML = '';
         spotWinRow.append(elH('span', { class: 'dg-facet-label' }, zh ? '钓场分布' : 'Spot'));
@@ -3808,9 +3950,11 @@ export function createDexGuide(game, ui) {
       function renderGalleryAndDetail(scrollToSelected = false) {
         if (!phoneLayout()) state.mobileFocus = false;
         let filtered = allEntries.filter(([id, sp]) => matchesFilters(id, sp));
+        const qNow = String(state.q || '').trim().toLowerCase();
 
-        // Sort descending by spot spawn weight when a specific spot is active!
-        if (state.spot !== 'all') {
+        if (qNow) {
+          filtered.sort((a, b) => searchRank(a[0], a[1], qNow) - searchRank(b[0], b[1], qNow));
+        } else if (state.spot !== 'all') {
           filtered.sort((a, b) => ((b[1].where && b[1].where[state.spot]) || 0) - ((a[1].where && a[1].where[state.spot]) || 0));
         }
 
@@ -3818,7 +3962,7 @@ export function createDexGuide(game, ui) {
           ? allEntries.reduce((s, [, x]) => s + ((x.where && x.where[state.spot]) || 0), 0) || 1
           : 1;
 
-        if (filtered.length && !filtered.some(([id]) => id === state.selectedId)) {
+        if (filtered.length && (qNow || !filtered.some(([id]) => id === state.selectedId))) {
           state.selectedId = filtered[0][0];
         }
 
@@ -3840,6 +3984,7 @@ export function createDexGuide(game, ui) {
               state.win = 'all';
               state.q = '';
               searchInput.value = '';
+              if (searchClear) searchClear.hidden = true;
               renderAll(false);
             }
           }, zh ? '重置筛选' : 'Reset')
@@ -3876,6 +4021,7 @@ export function createDexGuide(game, ui) {
             const card = elH('button', {
               type: 'button',
               class: `dg-card ${unlocked ? '' : 'locked'} ${isSel ? 'active' : ''}`,
+              'data-species-id': id,
               onclick: (e) => {
                 springPop(e.currentTarget, 0.94, 1.04);
                 state.selectedId = id;
@@ -3911,7 +4057,7 @@ export function createDexGuide(game, ui) {
               ),
               elH('div', { class: 'dg-card-title' },
                 elH('span', {}, zh ? sp.zh : sp.en),
-                elH('span', { style: { fontSize: '10.5px', fontWeight: '600', color: 'var(--sl-ink-3, #6b92b8)' } }, zh ? rar.zh : rar.en)
+                elH('span', { style: { fontSize: '11.5px', fontWeight: '600', color: 'var(--sl-ink-3, #6b92b8)' } }, zh ? rar.zh : rar.en)
               ),
               elH('div', { class: 'dg-card-sub' },
                 unlocked && d.best > 0

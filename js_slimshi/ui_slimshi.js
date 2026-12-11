@@ -2701,7 +2701,10 @@ export function createUI(game, engine) {
 .fida-pet-card img{width:88px;height:64px;object-fit:cover;border-radius:10px;background:#efe4d4}
 .fida-pet-card h4{margin:0 0 2px;font-size:14px}
 .fida-pet-card p{margin:0;font-size:11.5px;line-height:1.35;color:#4a6580}
-@media (max-width:720px){.fida-pet-ward{grid-template-columns:1fr;max-height:min(82vh,820px)}.fida-pet-ward-stage{height:min(34vh,280px);min-height:180px}}`;
+#fida-pet-wardrobe-slimshi h2{font-size:20px;margin:0 0 4px}
+@media (max-width:720px){.fida-pet-ward{grid-template-columns:1fr;max-height:min(82vh,820px)}.fida-pet-ward-stage{height:min(34vh,280px);min-height:180px}}
+@media (max-height:500px){#fida-pet-wardrobe-slimshi h2{font-size:18px}.fida-pet-ward{max-height:min(78vh,520px);gap:8px}.fida-pet-ward-stage{height:min(28vh,160px);min-height:120px}.fida-pet-ward-list{min-height:55dvh}}
+@media (max-height:640px){#fida-pet-wardrobe-slimshi h2{font-size:19px}.fida-pet-ward-list{min-height:55dvh}}`;
       document.head.append(st);
     }
     let wardCleanup = () => {};

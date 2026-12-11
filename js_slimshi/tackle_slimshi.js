@@ -465,7 +465,60 @@ export function createLeader(color = 0xdfe8e2, opacity = 0.55) {
 
 export const FLOAT = { tail: 0.175, segs: 7, body: 0.082, foot: 0.078 };
 
-const SEP_MAT = new THREE.MeshStandardMaterial({ color: 0x0c0c0c, roughness: 0.42 });
+const SEP_MAT = new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.38, metalness: 0.12 });
+SEP_MAT.userData.shared = true;
+
+let floatGoldRingMatCache = null;
+function floatGoldRingMat() {
+  if (floatGoldRingMatCache) return floatGoldRingMatCache;
+  floatGoldRingMatCache = new THREE.MeshPhysicalMaterial({ color: 0xe2b244, metalness: 1.0, roughness: 0.16, clearcoat: 0.7 });
+  floatGoldRingMatCache.userData.shared = true;
+  return floatGoldRingMatCache;
+}
+let floatSeatSleeveMatCache = null;
+function floatSeatSleeveMat() {
+  if (floatSeatSleeveMatCache) return floatSeatSleeveMatCache;
+  floatSeatSleeveMatCache = new THREE.MeshStandardMaterial({ color: 0x181a1c, roughness: 0.45 });
+  floatSeatSleeveMatCache.userData.shared = true;
+  return floatSeatSleeveMatCache;
+}
+
+const floatTailMatTmpl = new Map();
+function floatTailMatTemplate(color, isTop) {
+  const key = `${(color >>> 0).toString(16)}_${isTop ? 't' : 'b'}`;
+  if (floatTailMatTmpl.has(key)) return floatTailMatTmpl.get(key);
+  const m = new THREE.MeshPhysicalMaterial({
+    color,
+    roughness: isTop ? 0.16 : 0.20,
+    clearcoat: 0.92,
+    clearcoatRoughness: 0.04,
+    emissive: color,
+    emissiveIntensity: isTop ? 0.28 : 0.16
+  });
+  m.userData.shared = true;
+  applyCustomMap(m, 'bumpMap', 'float_tail_fluorescent_segments_slimshi.jpg', {
+    repeat: [1, 0.32],
+    srgb: false,
+    onApply: (mat) => { mat.bumpScale = 0.00016; }
+  });
+  floatTailMatTmpl.set(key, m);
+  return m;
+}
+
+const floatSegGeoMemo = new Map();
+function floatSegGeo(r0, r1, h, radial = 14) {
+  const k = `${r0.toFixed(6)}|${r1.toFixed(6)}|${h.toFixed(5)}|${radial}`;
+  if (floatSegGeoMemo.has(k)) return floatSegGeoMemo.get(k);
+  const geo = new THREE.CylinderGeometry(r1, r0, h, radial);
+  geo.userData.shared = true;
+  floatSegGeoMemo.set(k, geo);
+  return geo;
+}
+const floatCapGeoCache = (() => {
+  const g = new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+  g.userData.shared = true;
+  return g;
+})();
 
 /* Stripped peacock-quill jujube-pit (孔雀羽枣核漂身) urushi lacquer & 24K gold graduation collar texture */
 let floatBodyTexCache = null, floatBodyMatCache = null, floatBodyGeoCache = null;
@@ -575,11 +628,11 @@ function floatBodyGeo() {
 /* float skins: the top eye is always the first colour (red on every real tail), then the two
    alternate down the tail, one colour per eye, a black ring between eyes */
 export const FLOAT_SKINS = [
-  { id: 'ry', zh: '红黄', en: 'Red / yellow', a: 0xe83a24, b: 0xf2d43a },
-  { id: 'rg', zh: '红绿', en: 'Red / green', a: 0xe83a24, b: 0x3fd24a },
-  { id: 'rw', zh: '红白', en: 'Red / white', a: 0xe83a24, b: 0xf2f0e6 },
-  { id: 'ro', zh: '红橙', en: 'Red / orange', a: 0xd8241c, b: 0xff8a1e },
-  { id: 'rb', zh: '红黑', en: 'Red / black', a: 0xe83a24, b: 0x1e1e1e }
+  { id: 'ry', zh: '荧橙黄', en: 'Fluoro vermilion / chartreuse', a: 0xff3a12, b: 0xd6f20a },
+  { id: 'rg', zh: '红绿', en: 'Red / green', a: 0xff3a12, b: 0x7dff18 },
+  { id: 'rw', zh: '红白', en: 'Red / white', a: 0xff3a12, b: 0xf7f4ea },
+  { id: 'ro', zh: '红橙', en: 'Red / orange', a: 0xff2e0c, b: 0xff8a14 },
+  { id: 'rb', zh: '红黑', en: 'Red / black', a: 0xff3a12, b: 0x141414 }
 ];
 
 export function createFloat(skinId = 'ry') {
@@ -594,55 +647,45 @@ export function createFloat(skinId = 'ry') {
   for (let i = 0; i < FLOAT.segs; i++) {
     const isTop = i === FLOAT.segs - 1;
     const c = colours[i % colours.length];
-    // Crisp 一目一色 fluorescent paint: keep pure pigment per segment (especially the high-vis red top eye!)
-    // and use float_tail_fluorescent_segments solely for subtle matte lacquer micro-grain relief
-    const m = new THREE.MeshPhysicalMaterial({
-      color: c,
-      roughness: isTop ? 0.20 : 0.24,
-      clearcoat: 0.86,
-      clearcoatRoughness: 0.06,
-      emissive: c,
-      emissiveIntensity: isTop ? 0.16 : 0.09
-    });
-    applyCustomMap(m, 'bumpMap', 'float_tail_fluorescent_segments_slimshi.jpg', {
-      repeat: [1, 0.32],
-      srgb: false,
-      onApply: (mat) => { mat.bumpScale = 0.00018; }
-    });
+    const m = floatTailMatTemplate(c, isTop).clone();
     tailMats.push(m);
-    // Subtle amplified sight-tip swell (醒目加粗顶目) on the top red eye for crisp bite reading on water
-    const rBase0 = 0.0024 - 0.00055 * (i / FLOAT.segs);
-    const rBase1 = 0.0024 - 0.00055 * ((i + 1) / FLOAT.segs);
-    const r0 = isTop ? rBase0 * 1.08 : rBase0;
-    const r1 = isTop ? rBase1 * 1.16 : rBase1;
-    const seg = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, segH * 0.86, 14), m);
+    const rBase0 = 0.00235 - 0.00052 * (i / FLOAT.segs);
+    const rBase1 = 0.00235 - 0.00052 * ((i + 1) / FLOAT.segs);
+    const r0 = isTop ? rBase0 * 1.14 : rBase0;
+    const r1 = isTop ? rBase1 * 1.22 : rBase1;
+    const paintH = segH * 0.78;
+    const seg = new THREE.Mesh(floatSegGeo(r0, r1, paintH), m);
     seg.position.y = segH * (i + 0.5);
     g.add(seg);
     if (i < FLOAT.segs - 1) {
-      const ring = new THREE.Mesh(new THREE.CylinderGeometry(r1 + 0.00008, r1 + 0.00008, segH * 0.14, 14), SEP_MAT);
+      const nodeR = r1 + 0.00014;
+      const ring = new THREE.Mesh(floatSegGeo(nodeR, nodeR, segH * 0.22), SEP_MAT);
       ring.position.y = segH * (i + 1);
       g.add(ring);
     }
   }
-  { const cap = new THREE.Mesh(new THREE.SphereGeometry(0.00215, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), tailMats[FLOAT.segs - 1] || SEP_MAT); cap.position.y = FLOAT.tail - segH * 0.07; g.add(cap); }
+  {
+    const cap = new THREE.Mesh(floatCapGeoCache, tailMats[FLOAT.segs - 1] || SEP_MAT);
+    cap.scale.setScalar(0.00235);
+    cap.position.y = FLOAT.tail - segH * 0.05;
+    g.add(cap);
+  }
 
-  const goldRingMat = new THREE.MeshPhysicalMaterial({ color: 0xe2b244, metalness: 1.0, roughness: 0.16, clearcoat: 0.7 });
+  const goldRingMat = floatGoldRingMat();
   const body = new THREE.Mesh(floatBodyGeo(), floatBodyMat());
-  // Precision 3D metallic 24K gold collars (肩部、腰部与漂脚三道立体金箍)
-  const shoulderGold = new THREE.Mesh(new THREE.CylinderGeometry(0.00245, 0.00285, 0.0026, 20), goldRingMat);
+  const shoulderGold = new THREE.Mesh(floatSegGeo(0.00245, 0.00285, 0.0026, 20), goldRingMat);
   shoulderGold.position.y = -0.0018;
-  const waistGold = new THREE.Mesh(new THREE.TorusGeometry(0.0078, 0.00042, 8, 24), goldRingMat);
+  const waistGold = new THREE.Mesh(cachedGeo('float_waist_gold', () => new THREE.TorusGeometry(0.0078, 0.00042, 8, 24)), goldRingMat);
   waistGold.rotation.x = Math.PI / 2; waistGold.position.y = -FLOAT.body * 0.36;
-  const footGold = new THREE.Mesh(new THREE.CylinderGeometry(0.0020, 0.00155, 0.0028, 18), goldRingMat);
+  const footGold = new THREE.Mesh(floatSegGeo(0.0020, 0.00155, 0.0028, 18), goldRingMat);
   footGold.position.y = -FLOAT.body + 0.0014;
-  const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.00135, 0.00105, FLOAT.foot, 10), MAT.carbon());
+  const foot = new THREE.Mesh(floatSegGeo(0.00135, 0.00105, FLOAT.foot, 10), MAT.carbon());
   foot.position.y = -FLOAT.body - FLOAT.foot / 2;
   g.add(body, shoulderGold, waistGold, footGold, foot);
 
-  // Copper-swivel silicone float seat (铜头硅胶漂座) + 3 olive-shaped translucent space beans (橄榄形太空豆)
-  const seatSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.00155, 0.00175, 0.012, 10), new THREE.MeshStandardMaterial({ color: 0x181a1c, roughness: 0.45 }));
+  const seatSleeve = new THREE.Mesh(floatSegGeo(0.00155, 0.00175, 0.012, 10), floatSeatSleeveMat());
   seatSleeve.position.y = -FLOAT.body - FLOAT.foot - 0.004;
-  const seatSwivel = new THREE.Mesh(new THREE.TorusGeometry(0.0014, 0.00045, 6, 12), goldRingMat);
+  const seatSwivel = new THREE.Mesh(cachedGeo('float_seat_swivel', () => new THREE.TorusGeometry(0.0014, 0.00045, 6, 12)), goldRingMat);
   seatSwivel.position.y = -FLOAT.body - FLOAT.foot - 0.0105;
   g.add(seatSleeve, seatSwivel);
   const beadMat = spaceBeanSiliconeMat();
@@ -1022,42 +1065,117 @@ function sculptLure(mesh, shapeFn) {
   mesh.geometry.computeVertexNormals();
   return mesh;
 }
-/* 3D amber predator lure eye: dark socket bezel + metallic amber-gold iris + jet-black teardrop pupil + clear domed cornea */
+/* Shared 3D lure-eye materials — reused so warmup compiles once (NewProg = 0). */
+const lureEyeMatCache = {
+  socket: null,
+  bezel: null,
+  gold: null,
+  iris: new Map(),
+  pupil: null,
+  lens: null
+};
+function lureEyeSocketMat() {
+  if (!lureEyeMatCache.socket) {
+    lureEyeMatCache.socket = new THREE.MeshStandardMaterial({ color: 0x0c0e12, roughness: 0.55, metalness: 0.35 });
+    lureEyeMatCache.socket.userData.shared = true;
+  }
+  return lureEyeMatCache.socket;
+}
+function lureEyeBezelMat() {
+  if (!lureEyeMatCache.bezel) {
+    lureEyeMatCache.bezel = new THREE.MeshStandardMaterial({ color: 0x121416, roughness: 0.32, metalness: 0.78 });
+    lureEyeMatCache.bezel.userData.shared = true;
+  }
+  return lureEyeMatCache.bezel;
+}
+function lureEyeGoldMat() {
+  if (!lureEyeMatCache.gold) {
+    lureEyeMatCache.gold = new THREE.MeshPhysicalMaterial({
+      color: 0xf0b44a, roughness: 0.10, metalness: 1.0, clearcoat: 1.0, clearcoatRoughness: 0.04
+    });
+    lureEyeMatCache.gold.userData.shared = true;
+  }
+  return lureEyeMatCache.gold;
+}
+function lureEyeIrisMat(color = 0xf2a622) {
+  const key = (color >>> 0).toString(16);
+  if (!lureEyeMatCache.iris.has(key)) {
+    const m = new THREE.MeshPhysicalMaterial({
+      color, roughness: 0.10, metalness: 0.92, clearcoat: 1, clearcoatRoughness: 0.03,
+      emissive: color, emissiveIntensity: 0.08
+    });
+    m.userData.shared = true;
+    lureEyeMatCache.iris.set(key, m);
+  }
+  return lureEyeMatCache.iris.get(key);
+}
+function lureEyePupilMat() {
+  if (!lureEyeMatCache.pupil) {
+    lureEyeMatCache.pupil = new THREE.MeshPhysicalMaterial({
+      color: 0x050507, roughness: 0.03, metalness: 0.18, clearcoat: 1, clearcoatRoughness: 0.02
+    });
+    lureEyeMatCache.pupil.userData.shared = true;
+  }
+  return lureEyeMatCache.pupil;
+}
+function lureEyeLensMat() {
+  if (!lureEyeMatCache.lens) {
+    lureEyeMatCache.lens = new THREE.MeshPhysicalMaterial({
+      color: 0xfffaf0,
+      transparent: true,
+      opacity: 0.26,
+      roughness: 0.01,
+      clearcoat: 1,
+      clearcoatRoughness: 0.01,
+      transmission: 0.52,
+      thickness: 0.0012,
+      ior: 1.56
+    });
+    lureEyeMatCache.lens.userData.shared = true;
+  }
+  return lureEyeMatCache.lens;
+}
+
+/* 3D layered biomimetic lure eye: dark socket well + metallic gold/amber iris ring
+   + glossy convex jet-black pupil dome + clear cornea. Shared mats/geos, no Z-fight. */
 export function lureEye(r, color = 0xf2a622) {
   const g = new THREE.Group();
+  const socketGeo = cachedGeo('eye_socket_disk', () => new THREE.CircleGeometry(1.12, 20));
   const bezelGeo = cachedGeo('eye_bezel', () => new THREE.TorusGeometry(1, 0.13, 6, 18));
   const ringGeo = cachedGeo('eye_gold_ring', () => new THREE.TorusGeometry(0.84, 0.10, 6, 18));
   const irisGeo = cachedGeo('eye_iris', () => new THREE.SphereGeometry(1, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2.15));
-  const pupilGeo = cachedGeo('eye_pupil', () => new THREE.SphereGeometry(0.54, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2.3));
+  const pupilGeo = cachedGeo('eye_pupil', () => new THREE.SphereGeometry(0.54, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2.15));
   const lensGeo = cachedGeo('eye_lens', () => new THREE.SphereGeometry(1.10, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2.05));
 
-  const bezel = new THREE.Mesh(bezelGeo, new THREE.MeshStandardMaterial({ color: 0x121416, roughness: 0.35, metalness: 0.7 }));
+  const socket = new THREE.Mesh(socketGeo, lureEyeSocketMat());
+  socket.rotation.x = -Math.PI / 2;
+  socket.scale.setScalar(r);
+  socket.position.y = -r * 0.04;
+  socket.renderOrder = 1;
+  const bezel = new THREE.Mesh(bezelGeo, lureEyeBezelMat());
   bezel.rotation.x = Math.PI / 2;
   bezel.scale.setScalar(r * 0.96);
-  const goldRing = new THREE.Mesh(ringGeo, new THREE.MeshPhysicalMaterial({ color: 0xf0b44a, roughness: 0.10, metalness: 1.0, clearcoat: 1.0, clearcoatRoughness: 0.04 }));
+  bezel.position.y = r * 0.01;
+  bezel.renderOrder = 2;
+  const goldRing = new THREE.Mesh(ringGeo, lureEyeGoldMat());
   goldRing.rotation.x = Math.PI / 2;
   goldRing.scale.setScalar(r * 0.98);
-  goldRing.position.y = r * 0.02;
-  const iris = new THREE.Mesh(irisGeo, new THREE.MeshPhysicalMaterial({ color, roughness: 0.10, metalness: 0.90, clearcoat: 1, clearcoatRoughness: 0.03 }));
+  goldRing.position.y = r * 0.04;
+  goldRing.renderOrder = 3;
+  const iris = new THREE.Mesh(irisGeo, lureEyeIrisMat(color));
   iris.scale.setScalar(r);
-  iris.position.y = r * 0.06;
-  const pupil = new THREE.Mesh(pupilGeo, new THREE.MeshPhysicalMaterial({ color: 0x050507, roughness: 0.04, clearcoat: 1 }));
-  pupil.scale.set(r * 0.92, r, r * 1.12);
-  pupil.position.set(0, r * 0.47, r * 0.10);
-  const lens = new THREE.Mesh(lensGeo, new THREE.MeshPhysicalMaterial({
-    color: 0xfffaf0,
-    transparent: true,
-    opacity: 0.28,
-    roughness: 0.01,
-    clearcoat: 1,
-    clearcoatRoughness: 0.01,
-    transmission: 0.48,
-    thickness: r * 0.34,
-    ior: 1.56
-  }));
+  iris.position.y = r * 0.08;
+  iris.renderOrder = 4;
+  const pupil = new THREE.Mesh(pupilGeo, lureEyePupilMat());
+  pupil.scale.set(r * 0.88, r * 1.08, r * 0.88);
+  pupil.position.set(0, r * 0.42, 0);
+  pupil.renderOrder = 5;
+  const lens = new THREE.Mesh(lensGeo, lureEyeLensMat());
   lens.scale.setScalar(r);
-  lens.position.y = r * 0.12;
-  g.add(bezel, goldRing, iris, pupil, lens);
+  lens.position.y = r * 0.14;
+  lens.renderOrder = 6;
+  g.add(socket, bezel, goldRing, iris, pupil, lens);
+  g.renderOrder = 4;
   return g;
 }
 /* Stainless double-turn flattened split ring (不锈钢双圈路亚环) */
@@ -1170,6 +1288,47 @@ function siliconeSkirt(radius = 0.0026, len = 0.028, strands = 22) {
   return g;
 }
 
+let divingLipGeoCache = null;
+let divingLipMatCache = null;
+function divingLipGeo() {
+  if (divingLipGeoCache) return divingLipGeoCache;
+  const lipShape = new THREE.Shape();
+  lipShape.moveTo(-0.0068, 0);
+  lipShape.lineTo(0.0068, 0);
+  lipShape.quadraticCurveTo(0.0092, 0.0132, 0.0051, 0.0194);
+  lipShape.quadraticCurveTo(0, 0.0220, -0.0051, 0.0194);
+  lipShape.quadraticCurveTo(-0.0092, 0.0132, -0.0068, 0);
+  divingLipGeoCache = new THREE.ExtrudeGeometry(lipShape, {
+    depth: 0.00118,
+    bevelEnabled: true,
+    bevelThickness: 0.00044,
+    bevelSize: 0.00040,
+    bevelSegments: 3
+  });
+  divingLipGeoCache.userData.shared = true;
+  return divingLipGeoCache;
+}
+function divingLipMat() {
+  if (divingLipMatCache) return divingLipMatCache;
+  divingLipMatCache = new THREE.MeshPhysicalMaterial({
+    color: 0xf4f8fa,
+    transparent: true,
+    opacity: 0.50,
+    roughness: 0.02,
+    clearcoat: 1,
+    clearcoatRoughness: 0.01,
+    transmission: 0.86,
+    thickness: 0.007,
+    ior: 1.58,
+    attenuationColor: new THREE.Color(0xd4eef8),
+    attenuationDistance: 0.15,
+    iridescence: 0.22,
+    iridescenceIOR: 1.42
+  });
+  divingLipMatCache.userData.shared = true;
+  return divingLipMatCache;
+}
+
 export function createLure(kind) {
   const g = new THREE.Group();
   let actionPart = null, update = null, tieVec = [0, 0, 0.03];
@@ -1192,41 +1351,33 @@ export function createLure(kind) {
       v.x *= 1 - tail * 0.26;
       if (v.z > 0.032) v.y += 0.0012 * (v.z - 0.032) / 0.013;
     });
-    const lipShape = new THREE.Shape();
-    lipShape.moveTo(-0.0065, 0); lipShape.lineTo(0.0065, 0); lipShape.quadraticCurveTo(0.0085, 0.012, 0.0045, 0.017); lipShape.quadraticCurveTo(0, 0.019, -0.0045, 0.017); lipShape.quadraticCurveTo(-0.0085, 0.012, -0.0065, 0);
-    const lipMat = new THREE.MeshPhysicalMaterial({
-      color: 0xf4f8fa,
-      transparent: true,
-      opacity: 0.56,
-      roughness: 0.02,
-      clearcoat: 1,
-      clearcoatRoughness: 0.01,
-      transmission: 0.82,
-      thickness: 0.006,
-      ior: 1.57,
-      attenuationColor: new THREE.Color(0xdaf1fa),
-      attenuationDistance: 0.18,
-      iridescence: 0.18,
-      iridescenceIOR: 1.42
-    });
-    const lip = new THREE.Mesh(new THREE.ExtrudeGeometry(lipShape, { depth: 0.0010, bevelEnabled: true, bevelThickness: 0.0003, bevelSize: 0.0003, bevelSegments: 2 }), lipMat);
-    lip.rotation.x = Math.PI / 2 + 0.5; lip.position.set(0, -0.006, 0.039);
-    const lipRib = new THREE.Mesh(new THREE.BoxGeometry(0.0010, 0.0145, 0.0010), lipMat);
-    lipRib.position.set(0, 0.0084, 0.0006);
+    const lip = new THREE.Mesh(divingLipGeo(), divingLipMat());
+    lip.rotation.x = Math.PI / 2 + 0.62; lip.position.set(0, -0.0062, 0.0388);
+    const lipRib = new THREE.Mesh(cachedGeo('lure_lip_rib', () => new THREE.BoxGeometry(0.0010, 0.0152, 0.0010)), divingLipMat());
+    lipRib.position.set(0, 0.0088, 0.00055);
     lip.add(lipRib);
     for (const sd of [-1, 1]) {
-      const brace = new THREE.Mesh(new THREE.BoxGeometry(0.0007, 0.0112, 0.0007), lipMat);
-      brace.position.set(sd * 0.0038, 0.0078, 0.0005);
-      brace.rotation.z = sd * 0.20;
+      const brace = new THREE.Mesh(cachedGeo('lure_lip_brace', () => new THREE.BoxGeometry(0.0007, 0.0118, 0.0007)), divingLipMat());
+      brace.position.set(sd * 0.0039, 0.0080, 0.00045);
+      brace.rotation.z = sd * 0.18;
       lip.add(brace);
     }
+    const lipPivot = new THREE.Mesh(cachedGeo('lure_lip_pivot', () => new THREE.CylinderGeometry(0.00055, 0.00055, 0.0048, 8)), MAT.chrome());
+    lipPivot.rotation.z = Math.PI / 2;
+    lipPivot.position.set(0, 0.0004, 0.0002);
+    lip.add(lipPivot);
     const noseEye = new THREE.Mesh(cachedGeo('lure_eyelet', () => new THREE.TorusGeometry(0.0018, 0.00045, 6, 14)), MAT.chrome());
     noseEye.position.set(0, -0.0042, 0.0475); noseEye.rotation.y = Math.PI / 2;
     const tie = splitRing(0.0020); tie.position.set(0, -0.0044, 0.0496); tie.rotation.y = Math.PI / 2;
     const swivel = barrelSwivel(0.0062); swivel.position.set(0, -0.0044, 0.0556);
     const snap = crossLockSnap(0.0066); snap.position.set(0, -0.0044, 0.0626);
     tieVec = [0, -0.0044, 0.0692];
-    for (const sd of [-1, 1]) { const e = lureEye(0.0033, 0xf2a622); e.position.set(sd * 0.0072, 0.002, 0.031); e.rotation.z = -sd * Math.PI / 2; g.add(e); }
+    for (const sd of [-1, 1]) {
+      const e = lureEye(0.0034, 0xf2a622);
+      e.position.set(sd * 0.00815, 0.0017, 0.0314);
+      e.rotation.set(-0.10, sd * Math.PI / 2, sd * 0.06);
+      g.add(e);
+    }
     for (const sd of [-1, 1]) {
       const gill = embossedGillPlate(0.0059, 0.0078);
       gill.rotation.set(0, sd > 0 ? Math.PI / 2 : -Math.PI / 2, sd * 0.12);
