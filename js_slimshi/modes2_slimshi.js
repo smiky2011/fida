@@ -18,6 +18,7 @@ import { SPECIES } from './content_slimshi.js';
 import { sfx, setContinuous, fightSfx } from './audio_slimshi.js';
 import { disposeTree } from './props_slimshi.js';
 import { customCutoutAlphaTex } from './customtex_slimshi.js';
+import { castAim } from './castaim_slimshi.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 /* how far a fly fisher's line hand travels in one strip (an arm's length, near enough) */
@@ -243,6 +244,10 @@ export function createFlyMode(game) {
 
   scene.add(rod.group, tube.mesh, slackTube.mesh, leader.mesh, fly, silkRibbon, tipHalo, flyMeniscus);
   R.parts = [rod.group, tube.mesh, slackTube.mesh, leader.mesh, fly, silkRibbon, tipHalo, flyMeniscus];
+  /* 指哪抛哪: shared landing reticle (built once; compiled by warmup via R.parts) + scratch */
+  const AIM = castAim(game);
+  R.parts.push(AIM.group);
+  const flyAimDir = new THREE.Vector3(), flyAimTo = new THREE.Vector3();
   R.rod = rod; R.line = { vib: 0 };
   // the line from the reel, through the catenary slack loop (or line hand), up the guides to the tip-top
   const rodLine = createRodLine(rod, game, { color: 0xd8dfc0 });
@@ -677,6 +682,40 @@ export function createFlyMode(game) {
       if (R.rise) { bus.emit('result', 'early'); removeRise(true); }
       startStroke('back');
     }
+    /* 指哪抛哪 (fly): where the fly will touch down if the loop is delivered now — the false-cast
+       line length (plus what this release would shoot) laid out along the casting yaw — and
+       whether that is water or bank. Hidden once the line is settling / drifting. */
+    if ((R.state === 'ready' || R.state === 'back' || R.state === 'fwd') && !game.photo) {
+      let Lp, spreadK, kind = 'ok';
+      if (R.state === 'back') {
+        const uB = clamp((R.strokeT || 0) / Math.max(1e-3, R.strokeLen || 0.4), 0, 1);
+        const gainB = uB < 0.75 ? -0.3 : uB < 1 ? 1.4 : R.overT < 0.35 ? 2.4 : R.overT < 0.8 ? 0.6 : -1;
+        Lp = clamp(R.L + gainB, 4, R.Lmax);
+        spreadK = 0.04 * (1 - 0.7 * (R.sweetSpot || 0));
+        if (R.inSweetSpot) kind = 'tight';
+      } else if (R.state === 'fwd') {
+        Lp = Math.min(R.Lmax, R.L + (R.shoot || 0));
+        spreadK = R.lastGrade === 'great' ? 0.012 : R.lastGrade === 'good' ? 0.02 : 0.035;
+      } else {
+        Lp = Math.max(R.L, 5.5);
+        spreadK = 0.04;
+      }
+      const aimYaw = game.camYaw + clamp(inp.nx * 0.5, -0.5, 0.5);
+      const fd = yawDir(aimYaw, 0, flyAimDir);
+      // the line is laid from the tip (~rod length out, a couple of metres up): the drop to the
+      // film eats some of it, so the fly lands a little short of tip + line length
+      const rodL = rod.length || 2.75;
+      const tipH = Math.max(0.3, b.y + rodL * 0.12 - water.heightAt(b.x, b.z, game.time));
+      const layL = Lp * 0.99;
+      const reachH = rodL * 0.97 + Math.sqrt(Math.max(layL * 0.25, layL * layL - tipH * tipH));
+      flyAimTo.set(b.x + fd.x * reachH, 0, b.z + fd.z * reachH);
+      const wyA = water.heightAt(flyAimTo.x, flyAimTo.z, game.time);
+      const gyA = spot.heightFn(flyAimTo.x, flyAimTo.z);
+      flyAimTo.y = Math.max(wyA, gyA + 0.02);
+      if (gyA > wyA - 0.05) kind = 'bad';
+      else if (Lp >= R.Lmax - 0.01 && kind === 'ok') kind = 'max';
+      AIM.show(flyAimTo, 0.22 + Lp * spreadK, kind, null, 0);
+    } else AIM.hide();
     if (R.state === 'back') {
       pitchT = 1.72;
       const u = loop(dt, -1);

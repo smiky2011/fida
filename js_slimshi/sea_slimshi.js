@@ -39,6 +39,7 @@ import { createRodLine, hullCollider, endEaser } from './line_slimshi.js';
 import { createHookPhysics } from './hookphys_slimshi.js';
 import { spotHydrology } from './conditions_slimshi.js';
 import { enforceCameraSafeShell, obstacleRodLift } from './contact_slimshi.js';
+import { castAim, aimSpread, scatterInto } from './castaim_slimshi.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const W = Array.from({ length: 48 }, () => new THREE.Vector3());
@@ -1620,16 +1621,25 @@ export function createSea(game) {
       g.g.pose(g.phase, g.dive >= 0 ? 0 : (Math.sin(g.phase * 0.13) > 0.2 ? 1 : 0.2), g.dive >= 0 ? clamp((g.dive / 1.3) * 2 - 0.3, 0, 1) : 0);
     }
   }
+  /* 指哪抛哪: shared landing reticle (built once; compiled by warmup via R.parts). Other rigs
+     never call show(), so the reticle self-hides the frame after a rig switch. */
+  const TOP_AIM = castAim(game);
+  R.parts.push(TOP_AIM.group);
+  const topAimTo = new THREE.Vector3();
   function updateTop(dt, inp) {
     let pitchT = 0.35;
+    if (R.state !== 'ready') TOP_AIM.hide();
     if (R.state === 'ready') {
       const gazeYaw = game.camYaw + (game.lookYaw || 0);
-      const hit = game.waterHit(inp.nx, inp.ny);
-      if (hit && ((game.lookPitch || 0) > -0.28 || inp.down)) {
-        const dir = W[1].subVectors(hit, cam.position); dir.y = 0;
-        const dist = clamp(dir.length(), 8, POP_TK.cast);
-        dir.normalize();
-        let yaw = Math.atan2(-dir.x, -dir.z);
+      // zero-GC cursor raycast; the cursor's water point IS the landing spot (clamped to reach)
+      const hit = TOP_AIM.waterHit(inp.nx, inp.ny);
+      let topMax = false;
+      if ((game.lookPitch || 0) > -0.28 || inp.down) {
+        let dx = TOP_AIM.rayDirX, dz = TOP_AIM.rayDirZ, rawD = 1e9;
+        if (hit) { dx = hit.x - cam.position.x; dz = hit.z - cam.position.z; rawD = Math.hypot(dx, dz); }
+        const dist = clamp(rawD, 8, POP_TK.cast);
+        topMax = rawD > POP_TK.cast + 0.05;
+        let yaw = Math.atan2(-dx, -dz);
         let dy = Math.atan2(Math.sin(yaw - gazeYaw), Math.cos(yaw - gazeYaw));
         yaw = gazeYaw + clamp(dy, -0.85, 0.85);
         R.aimYaw = yaw; R.aimDist = dist;
@@ -1642,10 +1652,24 @@ export function createSea(game) {
       const idlePitch = clamp(0.28 + (game.lookPitch || 0) * 0.72 + (inp.ny || 0) * 0.12, -0.52, 0.48);
       pitchT = R.charge > 0.01 ? 0.3 + Math.pow(R.charge, 0.45) * 1.05 : idlePitch;
       R.lureVel.set(0, 0, 0);
+      // charge tightens the scatter ring around the aimed spot instead of shortening the cast
+      const aimD = Math.max(8, R.aimDist || 30);
+      const spreadR = aimSpread(aimD, R.charge, 0.9);
+      topAimTo.copy(cam.position).addScaledVector(yawDir(R.aimYaw || R.yaw, 0, W[2]), aimD); topAimTo.y = 0;
+      if (spot.clampInWater) spot.clampInWater(topAimTo, 0.85);
+      topAimTo.y = water.heightAt(topAimTo.x, topAimTo.z, game.time);
+      TOP_AIM.show(topAimTo, spreadR, topMax ? 'max' : R.charge > 0.92 ? 'tight' : 'ok', R.charge > 0.02 ? popRod.tipPos : null, 2.5 + aimD * 0.16);
       if (inp.released && R.charge > 0.08) {
         R.state = 'cast'; R.castT = 0;
-        const dist = Math.max(8, (R.aimDist || 30) * (0.35 + 0.65 * R.charge));
+        TOP_AIM.hide();
+        const dist = aimD;
         R.castTo = cam.position.clone().addScaledVector(yawDir(R.aimYaw || R.yaw, 0, W[2]), dist); R.castTo.y = 0;
+        scatterInto(R.castTo, spreadR);
+        {
+          // the scatter never carries a cast past the outfit's reach
+          const sx = R.castTo.x - cam.position.x, sz = R.castTo.z - cam.position.z, sd = Math.hypot(sx, sz);
+          if (sd > POP_TK.cast) { R.castTo.x = cam.position.x + sx / sd * POP_TK.cast; R.castTo.z = cam.position.z + sz / sd * POP_TK.cast; }
+        }
         if (spot.clampInWater) spot.clampInWater(R.castTo, 0.85);
         R.castFrom = R.lurePos.clone();
         R.castDur = 0.6 + dist / 30;
