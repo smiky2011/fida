@@ -2813,7 +2813,9 @@ export function createGame(engine, input) {
       };
     }
     if (!game.pipOn || game.photo || game.state !== 'play' || !game.mode || !game.mode.pipInfo) return null;
+    const insetEl = typeof document !== 'undefined' ? document.getElementById('inset') : null;
     if (game._calmPipFolded) return null;
+    if (insetEl && (insetEl.classList.contains('hidden') || insetEl.classList.contains('pod-minimized'))) return null;
     const info = game.mode.pipInfo();
     if (!info) return null;
     info.camera.layers.enable(1);

@@ -101,11 +101,7 @@ function anatomyGuildOf(lookId) {
 /* Oral-architecture guild: mouth *shape* wins over pelagic-skin grouping so 翘嘴 / carp
    lips never collapse into a tuna bullet cone. */
 function mouthGuildOf(L, lookId) {
-  if (L && L.mouth === 'upturned') return 'upturned';
-  if (L && L.mouth === 'inferior') return 'inferior';
-  if (L && L.mouth === 'big') return 'big';
-  if (PELAGIC_NOSE_LOOKS.has(lookId)) return 'pelagic';
-  return 'terminal';
+  return oralArchetypeOf(lookId, L);
 }
 function irisStemFor(lookId) {
   const g = anatomyGuildOf(lookId);
@@ -399,7 +395,7 @@ export const LOOKS = {
   salmon:    { h: 0.12, belly: 0.11, w: 0.065, p: 0.52, ped: 0.035, snout: 0.035, blunt: 0.45, mouth: 'terminal', n: 2.2,
                back: '#3a4a58', flank: '#c8d0d4', belly2: '#f6f8f8', silver: 0.95, scale: 0.0, lateral: true,
                fin: '#6a7478', finA: 0.8, caudal: 'truncate', dorsal: 'short', adipose: true, pattern: { type: 'spots', color: '#1e2630', size: 0.005, count: 70, top: true } },
-  pike:      { h: 0.07, belly: 0.065, w: 0.055, p: 0.4, ped: 0.04, snout: 0.03, blunt: 0.25, mouth: 'big', n: 2.0, flat: 0.45, snoutW: 1.6,
+  pike:      { h: 0.07, belly: 0.065, w: 0.055, p: 0.4, ped: 0.04, snout: 0.03, blunt: 0.32, mouth: 'big', n: 2.0, flat: 0.52, snoutW: 1.85,
                back: '#3a4a2a', flank: '#6e7e48', belly2: '#e8e8c8', silver: 0.1, scale: 0.03, lateral: false,
                fin: '#7a6a3a', finA: 0.9, caudal: 'forked', dorsal: 'rear', pattern: { type: 'beans', color: '#d8d8a0' } },
   perch:     { h: 0.15, belly: 0.12, w: 0.06, p: 0.55, ped: 0.05, snout: 0.03, blunt: 0.5, mouth: 'big', n: 2.2,
@@ -435,6 +431,34 @@ export const LOOKS = {
   // shellfish and squid for the kitchen: built by seafood_slimshi.js through the same entry
   ...SEAFOOD_LOOKS
 };
+
+/* 10 anatomically distinct oral archetypes. Mouth *shape* wins over pelagic-skin grouping so
+   翘嘴 never collapses into a tuna bullet cone, carp never shares a bass bucket, and pike
+   keeps a spatulate duckbill instead of a pinched cone. */
+const ORAL_ARCH_LOOKS = Object.freeze({
+  culter: 'sky_scoop', sharpbelly: 'sky_scoop', bighead: 'sky_scoop',
+  carp: 'inferior_cushion', koi: 'inferior_cushion', goldenkoi: 'inferior_cushion', loach: 'inferior_cushion',
+  blackcarp: 'cyprinid_crusher', grasscarp: 'cyprinid_crusher', giant: 'cyprinid_crusher',
+  crucian: 'cyprinid_dainty', bream: 'cyprinid_dainty', topmouth: 'cyprinid_dainty',
+  bass: 'bucket_maxilla', mandarin: 'bucket_maxilla', grouper: 'bucket_maxilla', seabass: 'bucket_maxilla',
+  catfish: 'wide_crescent', burbot: 'wide_crescent', snakehead: 'wide_crescent',
+  pike: 'duckbill_pike',
+  salmon: 'salmonid_kype', browntrout: 'salmonid_kype', rainbow: 'salmonid_kype', char: 'salmonid_kype',
+  hairtail: 'fang_blade', walleye: 'fang_blade', perch: 'fang_blade',
+  seabream: 'reef_crusher', tilapia: 'reef_crusher',
+  bluefin: 'pelagic_torpedo', skipjack: 'pelagic_torpedo', yellowtail: 'pelagic_torpedo',
+  mackerel: 'pelagic_torpedo', sardine: 'pelagic_torpedo', horsemackerel: 'pelagic_torpedo',
+  marlin: 'billfish_spear'
+});
+
+export function oralArchetypeOf(lookId, L) {
+  if (lookId && ORAL_ARCH_LOOKS[lookId]) return ORAL_ARCH_LOOKS[lookId];
+  const m = L && L.mouth;
+  if (m === 'upturned') return 'sky_scoop';
+  if (m === 'inferior') return 'inferior_cushion';
+  if (m === 'big') return 'bucket_maxilla';
+  return 'cyprinid_dainty';
+}
 
 /* Teeth, per look: [count per jaw half, length] for the upper and lower jaw, an optional pair
    of canines at the front, and how many rows. Restricted strictly to genuinely toothy hunters;
@@ -601,6 +625,7 @@ function createQueuedRowTask({ key, init, stepRow, finish, rowsPerSlice = 6 } = 
 function paintSkin(id, L, variant = 0) {
   const key = `${id}-${variant}`;
   if (skinCache.has(key)) return skinCache.get(key);
+  bindOral(id, L);
   const { width: W, height: H } = fishSkinResolution();
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d', { willReadFrequently: true });
@@ -1005,12 +1030,16 @@ function paintSkin(id, L, variant = 0) {
   // maxillary overlap crease (上颌骨下缘折线) from hinge to the lip vermilion, plus a
   // recessed labial commissure so the resting head never reads as a smooth torpedo
   {
-    const M = MOUTH[L.mouth] || MOUTH.terminal;
-    const v0 = L.mouth === 'upturned' ? 0.38 : L.mouth === 'inferior' ? 0.13 : L.mouth === 'big' ? 0.24 : 0.25;
+    const M = mouthOf(id, L);
+    const arch = M.arch;
+    const v0 = arch === 'sky_scoop' ? 0.38 : arch === 'inferior_cushion' ? 0.13
+      : (arch === 'bucket_maxilla' || arch === 'wide_crescent' || arch === 'duckbill_pike' || arch === 'fang_blade') ? 0.24
+      : arch === 'salmonid_kype' ? 0.27 : 0.25;
+    const paddle = arch === 'bucket_maxilla';
     mirror((f) => {
       g.save();
       g.lineCap = 'round';
-      const h0 = L.mouth === 'big' ? M.end - 0.11 : M.end - 0.07;
+      const h0 = paddle || arch === 'wide_crescent' || arch === 'duckbill_pike' ? M.end - 0.11 : M.end - 0.07;
       const h1 = 0.988;
       g.beginPath();
       for (let k = 0; k <= 22; k++) {
@@ -1019,9 +1048,9 @@ function paintSkin(id, L, variant = 0) {
         if (k === 0) g.moveTo(u * W, Y(v, f));
         else g.lineTo(u * W, Y(v, f));
       }
-      g.strokeStyle = 'rgba(18,10,8,0.42)'; g.lineWidth = L.mouth === 'big' ? 2.6 : 1.9;
+      g.strokeStyle = 'rgba(18,10,8,0.42)'; g.lineWidth = paddle ? 3.05 : 1.9;
       g.stroke();
-      g.strokeStyle = 'rgba(255,236,214,0.16)'; g.lineWidth = 1.15;
+      g.strokeStyle = 'rgba(255,236,214,0.16)'; g.lineWidth = paddle ? 1.45 : 1.15;
       g.beginPath();
       for (let k = 0; k <= 22; k++) {
         const t = k / 22, u = h0 + (h1 - h0) * t;
@@ -1030,6 +1059,17 @@ function paintSkin(id, L, variant = 0) {
         else g.lineTo(u * W, Y(v, f));
       }
       g.stroke();
+      if (paddle) {
+        g.strokeStyle = 'rgba(28,16,10,0.28)'; g.lineWidth = 4.2;
+        g.beginPath();
+        for (let k = 0; k <= 16; k++) {
+          const t = k / 16, u = h0 + (h1 - h0) * t * 0.72;
+          const v = v0 + 0.055 + M.tilt * 0.03 * (t - 0.2);
+          if (k === 0) g.moveTo(u * W, Y(v, f));
+          else g.lineTo(u * W, Y(v, f));
+        }
+        g.stroke();
+      }
       g.restore();
     });
   }
@@ -2334,13 +2374,108 @@ function bake(mesh) {
 }
 
 /* mouth shapes: where the gape ends (u), how far it tilts, how deep and wide the groove is,
-   how far the lower jaw juts */
+   how far the lower jaw juts. Four legacy buckets remain as fallbacks; live species use ORAL. */
 const MOUTH = {
   big: { end: 0.845, tilt: 0.22, depth: 0.9, w: 0.17, jut: 0.014, apY: 0.55, face: 0.1 },
   terminal: { end: 0.92, tilt: 0.1, depth: 0.7, w: 0.13, jut: 0.0, apY: 0.82, face: 0.0 },
   upturned: { end: 0.915, tilt: 0.9, depth: 0.75, w: 0.13, jut: 0.008, apY: 0.78, face: 0.5 },
   inferior: { end: 0.935, tilt: -0.6, depth: 0.6, w: 0.12, jut: -0.006, apY: 0.72, face: -0.45 }
 };
+
+const ORAL = Object.freeze({
+  sky_scoop: {
+    end: 0.902, tilt: 1.08, depth: 0.78, w: 0.145, jut: 0.014, apY: 0.70, face: 0.62,
+    apUp: 0.135, apLo: 0.225, jawZLo: 0.0142, jawZUp: -0.0024, snoutSpan: 0.024,
+    cornerTuck: 0.985, wCornerMin: 0.82, wCornerMax: 1.02, dzRictus: 0.0066,
+    maxK: 0.056, maxPlateZ: 0.0032, headNarrow: 0.20, gapeMax: 0.19, scoop: 0.0042
+  },
+  inferior_cushion: {
+    end: 0.932, tilt: -0.74, depth: 0.58, w: 0.125, jut: -0.012, apY: 0.68, face: -0.52,
+    apUp: 0.235, apLo: 0.125, jawZLo: -0.0064, jawZUp: 0.0072, snoutSpan: 0.020,
+    cornerTuck: 0.97, wCornerMin: 0.80, wCornerMax: 0.99, dzRictus: 0.0064,
+    maxK: 0.032, maxPlateZ: 0.0016, headNarrow: 0.26, gapeMax: 0.13
+  },
+  cyprinid_crusher: {
+    end: 0.916, tilt: -0.12, depth: 0.74, w: 0.165, jut: -0.0015, apY: 0.78, face: -0.12,
+    apUp: 0.205, apLo: 0.175, jawZLo: 0.0006, jawZUp: 0.0016, snoutSpan: 0.018,
+    cornerTuck: 0.99, wCornerMin: 0.86, wCornerMax: 1.04, dzRictus: 0.0062,
+    maxK: 0.040, maxPlateZ: 0.0020, headNarrow: 0.16, gapeMax: 0.15
+  },
+  cyprinid_dainty: {
+    end: 0.940, tilt: 0.08, depth: 0.52, w: 0.088, jut: 0.0, apY: 0.84, face: 0.04,
+    apUp: 0.155, apLo: 0.145, jawZLo: 0.0004, jawZUp: 0.0008, snoutSpan: 0.013,
+    cornerTuck: 0.93, wCornerMin: 0.70, wCornerMax: 0.86, dzRictus: 0.0058,
+    maxK: 0.026, maxPlateZ: 0.0010, headNarrow: 0.38, gapeMax: 0.12
+  },
+  bucket_maxilla: {
+    end: 0.832, tilt: 0.18, depth: 0.96, w: 0.225, jut: 0.011, apY: 0.50, face: 0.08,
+    apUp: 0.155, apLo: 0.185, jawZLo: 0.0112, jawZUp: -0.0014, snoutSpan: 0.028,
+    cornerTuck: 1.0, wCornerMin: 0.92, wCornerMax: 1.08, dzRictus: 0.0074,
+    maxK: 0.094, maxPlateZ: 0.0062, headNarrow: 0.08, gapeMax: 0.22, chinContour: 0.0012, paddle: 1
+  },
+  wide_crescent: {
+    end: 0.838, tilt: 0.07, depth: 0.86, w: 0.285, jut: 0.004, apY: 0.46, face: 0.02,
+    apUp: 0.115, apLo: 0.125, jawZLo: 0.0032, jawZUp: 0.0008, snoutSpan: 0.022,
+    cornerTuck: 1.0, wCornerMin: 0.96, wCornerMax: 1.10, dzRictus: 0.0070,
+    maxK: 0.046, maxPlateZ: 0.0024, headNarrow: 0.04, gapeMax: 0.18, wideGrin: 1, flatBoost: 0.12
+  },
+  duckbill_pike: {
+    end: 0.815, tilt: 0.06, depth: 0.88, w: 0.245, jut: 0.008, apY: 0.40, face: 0.0,
+    apUp: 0.105, apLo: 0.125, jawZLo: 0.0082, jawZUp: 0.0002, snoutSpan: 0.034,
+    cornerTuck: 1.0, wCornerMin: 0.98, wCornerMax: 1.14, dzRictus: 0.0076,
+    maxK: 0.054, maxPlateZ: 0.0030, headNarrow: 0.0, gapeMax: 0.20, duckbill: 1
+  },
+  salmonid_kype: {
+    end: 0.855, tilt: 0.16, depth: 0.82, w: 0.162, jut: 0.006, apY: 0.60, face: 0.12,
+    apUp: 0.148, apLo: 0.172, jawZLo: 0.0052, jawZUp: -0.0008, snoutSpan: 0.026,
+    cornerTuck: 0.975, wCornerMin: 0.84, wCornerMax: 0.99, dzRictus: 0.0068,
+    maxK: 0.050, maxPlateZ: 0.0028, headNarrow: 0.15, gapeMax: 0.20
+  },
+  fang_blade: {
+    end: 0.828, tilt: 0.14, depth: 0.90, w: 0.125, jut: 0.009, apY: 0.50, face: 0.08,
+    apUp: 0.118, apLo: 0.175, jawZLo: 0.0095, jawZUp: -0.0010, snoutSpan: 0.028,
+    cornerTuck: 0.96, wCornerMin: 0.78, wCornerMax: 0.94, dzRictus: 0.0064,
+    maxK: 0.042, maxPlateZ: 0.0022, headNarrow: 0.26, gapeMax: 0.21
+  },
+  reef_crusher: {
+    end: 0.928, tilt: -0.18, depth: 0.68, w: 0.128, jut: -0.003, apY: 0.76, face: -0.18,
+    apUp: 0.188, apLo: 0.155, jawZLo: 0.0002, jawZUp: 0.0018, snoutSpan: 0.016,
+    cornerTuck: 0.96, wCornerMin: 0.78, wCornerMax: 0.94, dzRictus: 0.0060,
+    maxK: 0.036, maxPlateZ: 0.0018, headNarrow: 0.24, gapeMax: 0.14, forehead: 1
+  },
+  pelagic_torpedo: {
+    end: 0.924, tilt: 0.06, depth: 0.52, w: 0.100, jut: 0.0, apY: 0.88, face: 0.0,
+    apUp: 0.118, apLo: 0.108, jawZLo: 0.0003, jawZUp: -0.0002, snoutSpan: 0.028,
+    cornerTuck: 0.95, wCornerMin: 0.76, wCornerMax: 0.95, dzRictus: 0.0078,
+    maxK: 0.022, maxPlateZ: 0.0008, headNarrow: 0.18, gapeMax: 0.14, pelagic: 1
+  },
+  billfish_spear: {
+    end: 0.908, tilt: 0.08, depth: 0.58, w: 0.098, jut: -0.002, apY: 0.80, face: 0.0,
+    apUp: 0.100, apLo: 0.118, jawZLo: 0.0020, jawZUp: 0.0004, snoutSpan: 0.040,
+    cornerTuck: 0.96, wCornerMin: 0.74, wCornerMax: 0.90, dzRictus: 0.0072,
+    maxK: 0.020, maxPlateZ: 0.0006, headNarrow: 0.14, gapeMax: 0.16, pelagic: 1
+  }
+});
+
+function mouthOf(lookId, L) {
+  const id = lookId || (L && L._oaLook) || '';
+  if (L && L._oa && L._oaLook === id) return L._oa;
+  const arch = oralArchetypeOf(id, L);
+  const base = (L && MOUTH[L.mouth]) || MOUTH.terminal;
+  const spec = ORAL[arch] || {};
+  const out = Object.assign({}, base, spec, { arch });
+  if (id === 'hairtail') {
+    out.jut = 0.015; out.jawZLo = 0.0162; out.jawZUp = -0.0016;
+    out.headNarrow = 0.44; out.apLo = 0.22; out.snoutSpan = 0.032; out.w = 0.10;
+  }
+  if (id === 'salmon' || id === 'browntrout') out.kype = 0.0064;
+  if (id === 'culter') { out.jawZLo = 0.0148; out.jut = 0.0145; out.scoop = 0.0048; }
+  if (id === 'bream') out.nuchal = 1;
+  if (L) { L._oaLook = id; L._oa = out; }
+  return out;
+}
+
+function bindOral(lookId, L) { return mouthOf(lookId, L); }
 /* ---------- body surface ---------- */
 
 // the eye sits on the cheek at this station; its socket and the eyeball are placed from the
@@ -2351,9 +2486,34 @@ const LIP_U = 0.952;              // where the snout hands over to the lips
 /* Profile of the body at station u: half height above / below the midline, half width, and the
    vertical shift of the section for an upturned or inferior mouth. */
 function profileAt(L, O, u) {
+  const OA = mouthOf(L._oaLook, L);
   let top = O.top(u), bot = O.bot(u), wid = O.wid(u) * (L.wide ?? (L.flat ? 1.14 : 1.36));
   if (L.flat && u > 0.66) { const k = 1 - L.flat * Math.min(1, (u - 0.66) / 0.3); top *= k; bot *= k; }
+  if (OA.flatBoost && u > 0.66) {
+    const k = 1 - OA.flatBoost * Math.min(1, (u - 0.66) / 0.28);
+    top *= k; bot *= k;
+  }
   if (L.snoutW && u > 0.8) wid *= 1 + (L.snoutW - 1) * Math.min(1, (u - 0.8) / 0.18);
+  if (OA.duckbill && u > 0.80) {
+    const t = Math.min(1, (u - 0.80) / 0.18);
+    top *= 1 - 0.22 * t;
+    bot *= 1 - 0.18 * t;
+    wid *= 1 + 0.10 * t;
+  }
+  if (OA.wideGrin && u > 0.78) {
+    const t = Math.min(1, (u - 0.78) / 0.20);
+    top *= 1 - 0.10 * t;
+    bot *= 1 - 0.08 * t;
+    wid *= 1 + 0.08 * t;
+  }
+  if (OA.nuchal && u > 0.62 && u < 0.88) {
+    const nt = Math.sin(Math.PI * (u - 0.62) / 0.26);
+    top *= 1 + 0.12 * nt * nt;
+  }
+  if (OA.forehead && u > 0.70 && u < 0.94) {
+    const t = (u - 0.70) / 0.24;
+    top *= 1 + 0.10 * (1 - t) * (1 - t) - 0.10 * t * t;
+  }
   // the peduncle narrows to a point inside the caudal fin, so the body never ends in a flat
   // cut where the tail grows out of it
   if (u < 0.09) {
@@ -2364,7 +2524,7 @@ function profileAt(L, O, u) {
     const kw = 0.03 + 0.97 * Math.pow(t, 0.75);
     top *= kh; bot *= kh; wid *= kw;
   }
-  const mouthY = L.mouth === 'upturned' ? 0.35 : L.mouth === 'inferior' ? -0.35 : 0;
+  const mouthY = clamp(OA.face || 0, -0.55, 0.70);
   const centerY = u > 0.85 ? mouthY * (top + bot) * 0.5 * ((u - 0.85) / 0.15) : 0;
   // ahead of the eye the snout tapers convexly (t^2, zero concave S-inflection) into the lips
   if (u > 0.885) {
@@ -2393,7 +2553,7 @@ function gapeLineY(L, M, u, top, bot, centerY) {
 const plateCache = new WeakMap();
 function plateOf(L, O) {
   if (plateCache.has(L)) return plateCache.get(L);
-  const M = MOUTH[L.mouth] || MOUTH.terminal;
+  const M = mouthOf(L._oaLook, L);
   const GE = L.gillEdge ?? 0.815;
   const er = eyeR(L, O);
   const uEye = EYE_U - (er / (SNOUT - BODY_TAIL)) * 1.55;
@@ -2419,11 +2579,13 @@ function plateOf(L, O) {
 }
 
 function snoutCurve(L, wid, x, u) {
+  const OA = mouthOf(L._oaLook, L);
   const xn = clamp(Math.abs(x) / Math.max(1e-4, wid), 0, 1.2);
   const tSn = clamp((u - 0.885) / (LIP_U - 0.885), 0, 1);
-  return tSn * tSn * xn * xn * wid * (L.mouth === 'big' ? 0.38 : 0.32);
+  const k = OA.duckbill ? 0.18 : OA.paddle ? 0.38 : OA.pelagic ? 0.28 : 0.32;
+  return tSn * tSn * xn * xn * wid * k;
 }
-function snoutK(L) { const M = MOUTH[L.mouth] || MOUTH.terminal; return lerp(1, M.apY || 0.8, 0.6); }
+function snoutK(L) { const M = mouthOf(L._oaLook, L); return lerp(1, M.apY || 0.8, 0.6); }
 
 /* One point of the skin: v runs 0 belly → 0.25 right flank → 0.5 back → 0.75 left flank → 1.
    Every accessory (eye, fin root, lip) is placed by asking this, so nothing is guessed.
@@ -2431,7 +2593,7 @@ function snoutK(L) { const M = MOUTH[L.mouth] || MOUTH.terminal; return lerp(1, 
 function sectionPoint(L, O, u, v, raw = false) {
   const P = profileAt(L, O, u);
   const { top, bot, wid, centerY } = P;
-  const M = MOUTH[L.mouth] || MOUTH.terminal;
+  const M = mouthOf(L._oaLook, L);
   let a = v * Math.PI * 2 - Math.PI / 2;
   // the gape seam: v = 0.25 / 0.75 is pulled onto the gape line ahead of the hinge
   {
@@ -2481,8 +2643,8 @@ function sectionPoint(L, O, u, v, raw = false) {
       x *= 1 + 0.014 * Math.exp(-rd * rd) * inV * flank;
     }
   }
-  // the head narrows ahead of the cheek; the cheeks themselves are flat
-  if (u > 0.8) x *= 1 - (u - 0.8) * (L.mouth === 'big' ? 0.18 : 0.32) * flank;
+  // the head narrows ahead of the cheek; duckbill / crescent / bucket keep cheek span
+  if (u > 0.8) x *= 1 - (u - 0.8) * (M.headNarrow ?? (L.mouth === 'big' ? 0.18 : 0.32)) * flank;
   // dorsal back ridge and ventral belly keel fade out completely on the head so snout & chin are smooth
   const trunkKeel = smooth01(0.06, 0.14, u) * (1 - smooth01(0.72, 0.83, u));
   if (sa > 0.92) y += (sa - 0.92) * top * 0.25 * trunkKeel;
@@ -2503,14 +2665,14 @@ function sectionPoint(L, O, u, v, raw = false) {
     y += Math.sign(dy) * verm * half * 0.022 * M.depth;
     const commissure = Math.exp(-Math.pow((Math.abs(dy) - 0.15) / 0.28, 2)) * Math.min(1, inMouth * 2.2 + 0.18);
     x *= 1 - commissure * 0.035 * M.depth * flank;
-    const maxStart = L.mouth === 'big' ? M.end - 0.055 : M.end - 0.016;
+    const maxStart = (M.paddle || M.wideGrin || M.duckbill) ? M.end - 0.055 : M.end - 0.016;
     const maxSpan = smooth01(maxStart, M.end + 0.03, u) * (1 - smooth01(LIP_U - 0.016, LIP_U + 0.006, u));
     if (maxSpan > 0 && dy > 0.42 && dy < 3.6) {
-      const maxK = L.mouth === 'big' ? 0.078 : L.mouth === 'upturned' ? 0.046 : L.mouth === 'inferior' ? 0.032 : 0.034;
+      const maxK = M.maxK ?? (L.mouth === 'big' ? 0.078 : L.mouth === 'upturned' ? 0.046 : L.mouth === 'inferior' ? 0.032 : 0.034);
       const maxPlate = Math.exp(-Math.pow((dy - 1.55) / 0.72, 2));
       const maxCrease = Math.exp(-Math.pow((dy - 2.55) / 0.34, 2));
       x *= 1 + (maxPlate * maxK - maxCrease * maxK * 0.48) * maxSpan * flank;
-      if (L.mouth === 'big') zz += maxPlate * maxSpan * 0.0045 * flank;
+      if (M.paddle || M.maxPlateZ) zz += maxPlate * maxSpan * (M.maxPlateZ || 0.0045) * flank;
     }
     if (M.jut && y < lineY) zz += M.jut * Math.pow(Math.max(0, inMouth), 1.65) * Math.min(1, -dy * 0.95);
   }
@@ -2594,7 +2756,7 @@ function projectToSkin(L, O, p, lift = 0) {
 const PROTRUDE_OF = (L) => (L.barbels && L.mouth === 'inferior') || L.protrude;
 const GAPE_MAX = { big: 0.21, terminal: 0.15, upturned: 0.18, inferior: 0.13 };
 function jawOf(L, O) {
-  const M = MOUTH[L.mouth] || MOUTH.terminal;
+  const M = mouthOf(L._oaLook, L);
   const hu = M.end;
   const hp = sectionPoint(L, O, hu, 0.25);
   const zH = hp.z, yH = hp.y;
@@ -2602,7 +2764,7 @@ function jawOf(L, O) {
   const ramp = Math.max(0.008, Math.min(0.03, (zLip - zH) * 0.5));
   return {
     M, hu, zH, yH, zLip, ramp,
-    ang: (GAPE_MAX[L.mouth] || 0.15) * (PROTRUDE_OF(L) ? 0.86 : 1),
+    ang: (M.gapeMax || GAPE_MAX[L.mouth] || 0.15) * (PROTRUDE_OF(L) ? 0.86 : 1),
     wz: (z) => smooth01(zH - 0.002, zH + ramp, z),
     wzLower: (z, y) => smooth01(zH - 0.002 - Math.max(0, yH - y) * 1.15, zH + ramp, z)
   };
@@ -2632,65 +2794,52 @@ function lipRingPoint(L, O, M, P, cy, ri, v, lookId = '', basePt = null, prevPt 
   const a = v * Math.PI * 2 - Math.PI / 2;
   const ca = Math.cos(a), sa = Math.sin(a);
   const ca2 = ca * ca;
-  const pelagic = PELAGIC_NOSE_LOOKS.has(lookId);
-  const predator = !pelagic && (PREDATOR_JAW_LOOKS.has(lookId) || (L.mouth === 'big' && !CYPRINID_LIP_LOOKS.has(lookId)));
+  const OA = M && M.arch ? M : mouthOf(lookId, L);
+  const pelagic = !!OA.pelagic;
+  const predator = !!(OA.paddle || OA.duckbill || OA.wideGrin || OA.arch === 'fang_blade' || OA.arch === 'salmonid_kype');
   const cyprinid = !pelagic && !predator;
   const bPt = basePt || (() => { const q = sectionPoint(L, O, LIP_U, v); return [q.x, q.y, q.z]; })();
   const rBasePt = rictusBase || (() => { const q = sectionPoint(L, O, LIP_U, 0.25); return [q.x, q.y, q.z]; })();
 
-  // Continuation of the exact cheek width & slope to the rictus corner (with subtle 3-5% corner tuck, zero beak pinch)
+  // Continuation of the exact cheek width & slope to the rictus corner.
+  // Bucket / crescent / duckbill keep full cheek span; dainty mouths may tuck.
   const rictusW = Math.max(1e-4, Math.abs(rBasePt[0]));
   const rictusZ = rBasePt[2];
-  const dzRictus = pelagic ? 0.0078 : predator ? 0.0070 : 0.0068;
-  let dxDzRictus = -rictusW * 8.5;
+  const dzRictus = OA.dzRictus || (pelagic ? 0.0078 : 0.0068);
+  let dxDzRictus = -rictusW * ((OA.duckbill || OA.wideGrin || OA.paddle) ? 2.4 : 8.5);
   if (rictusPrev) {
     const dzP = Math.max(0.0025, rictusZ - rictusPrev[2]);
-    dxDzRictus = clamp((rictusW - Math.abs(rictusPrev[0])) / dzP, -rictusW * 18, -rictusW * 2);
+    const slopeMin = (OA.duckbill || OA.wideGrin || OA.paddle) ? -rictusW * 4.5 : -rictusW * 18;
+    dxDzRictus = clamp((rictusW - Math.abs(rictusPrev[0])) / dzP, slopeMin, -rictusW * 0.4);
   }
-  const cornerTuck = pelagic ? 0.95 : predator ? 0.97 : 0.96;
-  const wCorner = clamp((rictusW + dxDzRictus * dzRictus) * cornerTuck, rictusW * 0.76, rictusW * 0.95);
+  const cornerTuck = OA.cornerTuck ?? 0.96;
+  const wMin = OA.wCornerMin ?? 0.76;
+  const wMax = OA.wCornerMax ?? 0.95;
+  const wCorner = clamp((rictusW + dxDzRictus * dzRictus) * cornerTuck, rictusW * wMin, rictusW * wMax);
 
   const upH = P.centerY + P.top - cy, loH = cy - P.centerY + P.bot;
   const H = sa >= 0 ? upH : loH;
-  let apUp, apLo, snoutSpan;
-  if (pelagic) {
-    apUp = L.mouth === 'upturned' ? 0.17 : 0.12;
-    apLo = L.mouth === 'upturned' ? 0.20 : 0.11;
-    snoutSpan = 0.028;
-  } else if (predator) {
-    apUp = 0.15; apLo = 0.16;
-    snoutSpan = 0.026;
-  } else {
-    apUp = L.mouth === 'inferior' ? 0.21 : L.mouth === 'upturned' ? 0.17 : 0.18;
-    apLo = L.mouth === 'inferior' ? 0.15 : L.mouth === 'upturned' ? 0.20 : 0.17;
-    snoutSpan = 0.022;
-  }
+  const apUp = OA.apUp ?? 0.16;
+  const apLo = OA.apLo ?? 0.16;
+  const snoutSpan = OA.snoutSpan ?? 0.022;
   const apSide = sa >= 0 ? apUp : apLo;
 
-  // C2 jaw character: flush bullet cone (pelagic), proud lower symphysis (predator), gentle cushion overhang (cyprinid)
   const upArch = sa > 0 ? sa * sa : 0;
   const loArch = sa < 0 ? sa * sa : 0;
-  let jawZ = 0, chinContour = 0;
-  if (pelagic) {
-    jawZ = L.mouth === 'upturned'
-      ? (0.0042 * loArch - 0.0014 * upArch)
-      : (0.0003 * loArch - 0.0002 * upArch);
-  } else if (predator) {
-    const symK = SALMONID_JAW_LOOKS.has(lookId) ? 0.0024 : 0.0048;
-    jawZ = symK * loArch - 0.0010 * upArch;
-    chinContour = loArch * loArch * (SALMONID_JAW_LOOKS.has(lookId) ? 0.0005 : 0.0010);
-  } else if (L.mouth === 'inferior') {
-    jawZ = 0.0034 * upArch - 0.0036 * loArch;
-  } else if (L.mouth === 'upturned') {
-    jawZ = 0.0036 * loArch - 0.0012 * upArch;
-  } else {
-    jawZ = 0.0012 * upArch - 0.0005 * loArch;
+  let jawZ = (OA.jawZLo || 0) * loArch + (OA.jawZUp || 0) * upArch;
+  let chinContour = loArch * loArch * (OA.chinContour || 0);
+  if (OA.kype && loArch > 0) {
+    chinContour -= OA.kype * loArch * loArch;
+    jawZ += OA.kype * 0.35 * loArch;
   }
+  let tyLift = 0;
+  if (OA.scoop && loArch > 0) tyLift -= OA.scoop * loArch * (1 - loArch) * 4;
+  if (OA.kype && loArch > 0) tyLift += OA.kype * loArch * loArch;
 
   // Exact elliptical mouth arch (ca, sa => exponent 1.00, zero 4-corner diamond pinch!) on a parabolic (x, z) nose cone
-  const faceTilt = clamp((M.face || 0) * 0.42, -0.20, 0.22);
+  const faceTilt = clamp((OA.face || 0) * 0.42, -0.22, 0.28);
   const tx = ca * wCorner;
-  const ty = cy + sa * H * apSide - chinContour;
+  const ty = cy + sa * H * apSide - chinContour + tyLift;
   const zMidline = Math.max(bPt[2] + 0.010, O.z(LIP_U) + snoutSpan + jawZ - (ty - cy) * faceTilt);
   const zCorner = rictusZ + dzRictus;
   const tz = lerp(zMidline, zCorner, ca2);
@@ -2759,7 +2908,7 @@ function cornerTaper(v) {
    of the mouth stretches like skin instead of tearing open. */
 function bodyGeometry(L, lookId, rings = 72, segs = 48) {
   const O = outline(L);
-  const M = MOUTH[L.mouth] || MOUTH.terminal;
+  const M = bindOral(lookId, L);
   const J = jawOf(L, O);
   const q1 = segs / 4, q3 = (3 * segs) / 4;
   const pro = PROTRUDE[lookId] || 0;
@@ -3385,19 +3534,19 @@ function billfishRostrumGeos(L, O, J) {
   const wBase = Math.max(0.0065, Math.abs(sectionPoint(L, O, Math.max(0.90, LIP_U - 0.02), 0.25).x) * 0.92);
   const hBase = Math.max(0.0036, profileAt(L, O, LIP_U).top * 0.16);
   const dorsal = spearLoftGeo({
-    z0: zBase, z1: zBase + 0.228, y0: yBase, y1: yBase - 0.006,
-    w0: wBase, w1: 0.0005, h0: hBase, h1: 0.00038,
+    z0: zBase, z1: zBase + 0.262, y0: yBase, y1: yBase - 0.004,
+    w0: wBase * 0.82, w1: 0.00042, h0: hBase * 0.92, h1: 0.00032,
     rings: 14, segs: 16, rigId: 8, wgt: 0.38, py: J.yH, pz: J.zH
   });
   const ventral = spearLoftGeo({
-    z0: zBase + 0.004, z1: zBase + 0.210, y0: yBase - hBase * 0.62, y1: yBase - 0.010,
-    w0: wBase * 0.88, w1: 0.00042, h0: hBase * 0.48, h1: 0.00022,
+    z0: zBase + 0.004, z1: zBase + 0.236, y0: yBase - hBase * 0.62, y1: yBase - 0.008,
+    w0: wBase * 0.70, w1: 0.00036, h0: hBase * 0.42, h1: 0.00018,
     rings: 10, segs: 14, rigId: 8, wgt: 0.34, py: J.yH, pz: J.zH, uvU0: 0.04, uvU1: 0.18
   });
   const mandible = spearLoftGeo({
-    z0: chin.z - 0.004, z1: chin.z + 0.088, y0: chin.y + 0.001, y1: chin.y - 0.0035,
-    w0: Math.max(0.0040, Math.abs(lip.x) * 0.48), w1: 0.00038,
-    h0: hBase * 0.62, h1: 0.00022,
+    z0: chin.z - 0.004, z1: chin.z + 0.068, y0: chin.y + 0.001, y1: chin.y - 0.0028,
+    w0: Math.max(0.0036, Math.abs(lip.x) * 0.42), w1: 0.00028,
+    h0: hBase * 0.52, h1: 0.00018,
     rings: 8, segs: 12, rigId: 7, wgt: 0.90, py: J.yH, pz: J.zH, uvU0: 0.02, uvU1: 0.12
   });
   return { dorsal, ventral, mandible };
@@ -3407,6 +3556,7 @@ function billfishRostrumGeos(L, O, J) {
 function getFishTemplate(lookId, L, hi) {
   const key = `${lookId}|${hi ? 1 : 0}`;
   if (geoCache.has(key)) return geoCache.get(key);
+  bindOral(lookId, L);
   FIN_Q = hi ? 1 : 0.5;
   const body = SLOT_MAT.body, fm = SLOT_MAT.finSoft, fs = SLOT_MAT.finSpiny;
   const BG = bodyGeometry(L, lookId, hi ? 72 : 30, hi ? 48 : 20);
@@ -4108,7 +4258,7 @@ function getFishTemplate(lookId, L, hi) {
           // Northern pike lacks tall front symphyseal teeth; its big fangs sit along the lateral mandible
           if (lookId === 'pike' && mid < 0.28) return;
           const c = axisC([p.x, p.y, p.z]);
-          const base = p.clone().lerp(c, 0.34 + inset); base.z -= 0.0044 + inset * 0.014;
+          const base = p.clone().lerp(c, 0.34 + inset); base.z -= 0.0044 + inset * 0.014 + (lookId === 'hairtail' ? 0.0024 : 0);
           const dir = new THREE.Vector3(-base.x * 0.85, upper ? -0.32 : 0.32, -1.35).normalize();
           let l = len * (0.55 + rnd() * 0.70);
           if (canine && (lookId === 'pike' ? (mid > 0.35 && mid < 0.72) : mid < 0.26)) l = canine * (0.88 + rnd() * 0.28);

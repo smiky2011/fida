@@ -439,9 +439,37 @@ async def run(url):
                         fails.append(ff)
 
                     if w == 1440 and h == 900:
+                        extra = 18 if mode == 'fly' else 12
+                        await page.evaluate("""async (args) => {
+                            const F = window.__fida, g = F && F.game;
+                            if (g) {
+                              g.paused = false;
+                              g.uiBlock = false;
+                              g.warmingCurtain = false;
+                            }
+                            const c = document.getElementById('curtain');
+                            if (c) {
+                              c.classList.remove('on');
+                              c.style.display = 'none';
+                              c.style.pointerEvents = 'none';
+                            }
+                            if (args.mode === 'fly' && g) {
+                              const skip = document.querySelector('.curtain-skip');
+                              if (skip && !skip.disabled) { try { skip.click(); } catch (e) {} }
+                              try { g.setTime('morning', 'clear'); g.setHour(10.5); } catch (e) {}
+                              g.warmingCurtain = false; g.liveBakeActive = false;
+                              const t0 = performance.now();
+                              while (performance.now() - t0 < 8000) {
+                                const warm = g.warmup && g.warmup.status;
+                                if (warm && warm.ready && (performance.now() - t0) >= 2500) break;
+                                await new Promise((r) => requestAnimationFrame(r));
+                              }
+                            }
+                            for (let i = 0; i < args.n; i++) await new Promise((r) => requestAnimationFrame(r));
+                        }""", {'n': extra, 'mode': mode})
                         dest = SHOT_DIR / shot_name
                         await page.screenshot(path=str(dest), full_page=False)
-                        print(f'[SHOT] {dest.name}', flush=True)
+                        print(f'[SHOT] {dest.name} after {extra} frames', flush=True)
 
             await set_viewport(page, 390, 844)
             await go_ready(page, 'reservoir', 'tai')

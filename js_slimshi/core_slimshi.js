@@ -846,7 +846,7 @@ export function createEngine(canvas, qualityName = 'medium') {
     renderer.shadowMap.needsUpdate = false;
     for (const hook of engine.beforeRender) hook(renderer, scene, camera);
     const comp = engine.composite ? engine.composite.uniforms : null;
-    if (pip && comp && engine.pipTarget) {
+    if (pip && pip.camera && !pip.skip && comp && engine.pipTarget) {
       if (pip.prepare) pip.prepare();
       renderer.setRenderTarget(engine.pipTarget);
       renderer.clear();
