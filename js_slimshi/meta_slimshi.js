@@ -68,36 +68,6 @@ export function createMeta(game, ui) {
   M.openGyotaku = () => null;
   M.tour = null;
 
-  function textLooksLikeTournament(text = '') {
-    const compact = String(text).replace(/\s+/g, ' ').trim().toLowerCase();
-    return compact.includes('钓赛')
-      || compact.includes('锦标赛')
-      || compact.includes('tournament')
-      || compact.includes('pelagic slam');
-  }
-
-  function pruneTournamentUi() {
-    if (typeof document === 'undefined') return;
-    document.querySelectorAll(
-      '#tourney, [id*="tourney"], [class*="tourney"], [id*="tournament"], [class*="tournament"], [data-key="tourney"], [data-id="tourney"]'
-    ).forEach((el) => {
-      if (!el || el === document.body || el === document.documentElement || el.id === 'hud') return;
-      el.remove();
-    });
-    document.querySelectorAll('.modal, button, a, [role="button"], h1, h2, h3').forEach((el) => {
-      const text = el && el.textContent ? el.textContent : '';
-      if (!textLooksLikeTournament(text)) return;
-      const modal = el.classList && el.classList.contains('modal') ? el : (el.closest ? el.closest('.modal') : null);
-      if (modal && textLooksLikeTournament(modal.textContent || '')) modal.remove();
-      else if (el.matches && el.matches('button, a, [role="button"]')) el.remove();
-    });
-  }
-
-  if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined' && document.body) {
-    new MutationObserver(() => pruneTournamentUi()).observe(document.body, { childList: true, subtree: true });
-  }
-  pruneTournamentUi();
-
   function state() {
     if (!profile.tasks || profile.tasks.day !== dayKey() || profile.tasks.list.some((t) => !TEMPLATES[t.kind])) {
       const keep = profile.tasks && profile.tasks.week === weekKey() ? { stars: profile.tasks.stars, track: profile.tasks.track } : { stars: 0, track: [] };
@@ -185,14 +155,8 @@ export function createMeta(game, ui) {
   M.finish = () => false;
   M.quitTour = () => { M.tour = null; return false; };
 
-  let cleanupIn = 0;
   M.update = (dt) => {
     updateBait(dt);
-    cleanupIn -= dt;
-    if (cleanupIn <= 0) {
-      cleanupIn = 0.35;
-      pruneTournamentUi();
-    }
   };
   return M;
 }

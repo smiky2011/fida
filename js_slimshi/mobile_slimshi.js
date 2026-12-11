@@ -3225,7 +3225,7 @@ export function createMobileRig(game, ui, engine) {
     // Re-anchor after pill/button visibility updates so custom-dragged clusters clamp to true live height
     applyThumbAnchors();
 
-    // Keep #rail FAB / drawer strictly above #mob-right across all phone & short-landscape heights
+    // Keep HUD docks above the right thumb cluster in touch layouts, especially short-wide tablets.
     if (compactMode) {
       const { rail, metabar } = getHudRefs();
       if (rail) {
@@ -3252,6 +3252,33 @@ export function createMobileRig(game, ui, engine) {
             metabar.style.bottom = `${mbBot}px`;
             metabar._mobBot = mbBot;
           }
+        }
+      }
+    } else {
+      const { rail, metabar } = getHudRefs();
+      if (rail) {
+        const ins = insets();
+        const mr = mobRight.getBoundingClientRect();
+        const mrTop = (mr.height > 2) ? mr.top : (H - ins.bottom - 110);
+        const rr = rail.getBoundingClientRect();
+        const needLift = !!(game.input.touch && !compactMode && (wideTouchLandscape || rr.bottom > (mrTop - 8)));
+        if (needLift) {
+          const railBottom = Math.max(ins.bottom + 112, Math.round(H - mrTop + 14));
+          rail.style.top = 'auto';
+          rail.style.bottom = `${railBottom}px`;
+          const maxRailH = Math.max(132, Math.round(H - railBottom - (ins.top + 56)));
+          rail.style.maxHeight = `${maxRailH}px`;
+          rail.style.overflowY = 'auto';
+          if (metabar) {
+            metabar.style.top = 'auto';
+            const rh = rail.offsetHeight || 42;
+            metabar.style.bottom = `${railBottom + rh + 10}px`;
+          }
+        } else {
+          rail.style.maxHeight = '';
+          rail.style.overflowY = '';
+          rail.style.bottom = '';
+          if (metabar) metabar.style.bottom = '';
         }
       }
     }

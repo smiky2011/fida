@@ -104,7 +104,7 @@ export function keyCaps(h, keys, lang, scheme = 'kbmouse') {
     const txt = controlTokenLabelSlimshi(raw, lang, resolved);
     if (!txt || seen.has(txt)) continue;
     seen.add(txt);
-    out.push(h('kbd', { class: `cap${resolved === 'touch' ? ' touch' : ''}${wideCap(txt) ? ' wide' : ''}` }, txt));
+    out.push(h('kbd', { class: `cap${(resolved === 'touch' || resolved === 'gamepad') ? ' touch' : ''}${wideCap(txt) ? ' wide' : ''}` }, txt));
   }
   return out;
 }

@@ -26,6 +26,7 @@ import {
   SOCIAL_COOP_BANNER_URL,
   SOCIAL_CHRONICLE_BANNER_URL
 } from './customtex_slimshi.js';
+import { createArenaSystem } from './arena_slimshi.js';
 import { renderLeaderboardViz, renderPondsEcoHeader, renderPondRichnessMeter, invalidateLeaderboardVizCache } from './leaderboard_viz_slimshi.js';
 import { createCuteFishBar, showCuteSceneLoader, dismissAllSceneLoaders, ensureSocialLoadingEnhancement } from './fishloader_slimshi.js';
 
@@ -1547,6 +1548,7 @@ export function createSocial(game, ui, engine) {
             profile.savedAt = Number(r.data.savedAt || (r.data.save && r.data.save.savedAt) || profile.savedAt || 0);
             S.lastCloudSaveAt = r.data.updated || r.data.savedAt || (Date.now() / 1000);
             reconcileAquariumAuthority(r.data);
+            invalidateLeaderboardVizCache();
           }
           if (r.data && r.data.live) applyLiveState(r.data.live);
           rememberQueuedResult(nextItem, { ok: true, queued: true, status: r.status, data: r.data });
@@ -1573,7 +1575,10 @@ export function createSocial(game, ui, engine) {
     const r = await api(kind, payload, { timeout: opts.timeout || (kind === 'save_push' ? 12000 : 9000) });
     if (r.ok) {
       if (r.data && r.data.live) applyLiveState(r.data.live);
-      if (kind === 'save_push' && r.data) reconcileAquariumAuthority(r.data);
+      if (kind === 'save_push' && r.data) {
+        reconcileAquariumAuthority(r.data);
+        invalidateLeaderboardVizCache();
+      }
       return { ok: true, queued: false, status: r.status, data: r.data };
     }
     if (!isTransientSyncError(r)) return { ...r, queued: false };
@@ -1731,6 +1736,7 @@ export function createSocial(game, ui, engine) {
             S.lastCloudSaveAt = direct.data.updated || direct.data.savedAt || (Date.now() / 1000);
             if (direct.data.live) applyLiveState(direct.data.live);
             reconcileAquariumAuthority(direct.data);
+            invalidateLeaderboardVizCache();
             return { ok: true, data: direct.data };
           }
           if (isTransientSyncError(direct)) {
@@ -2739,12 +2745,16 @@ export function createSocial(game, ui, engine) {
       }
       if (!r.ok) { if (r.status !== 401) ui.toast(tr(`这条没算进榜单：${errText(r)}`, `Not counted: ${errText(r)}`)); return null; }
       c.serverCatch = r.data.catch;
+      invalidateLeaderboardVizCache();
       save();
       if (r.data.newBest) {
         ui.toast(tr(
           `🏆 已实时荣登全服排行榜！刷新个人最大纪录：${spName(hk.f.id)} ${fmtKg(hk.f.kg)} kg`,
           `🏆 Live on Global Leaderboard! New personal best: ${spName(hk.f.id)} ${fmtKg(hk.f.kg)} kg`
         ));
+      }
+      if (S.arena && typeof S.arena.onCatchLanded === 'function') {
+        S.arena.onCatchLanded({ catchId: r.data.catch, species: hk.f.id, kg: hk.f.kg });
       }
       refreshMe();
       syncKept();
@@ -3132,12 +3142,22 @@ export function createSocial(game, ui, engine) {
       paper.classList.add('so-panel');
       const body = h('div', { class: 'so-body' });
       const tabs = h('div', { class: 'so-tabs', role: 'tablist' });
-      const TABS = [['me', tr('我', 'Me')], ['boards', tr('榜单', 'Boards')], ['ponds', tr('串门', 'Visit')], ['news', tr('消息', 'News')]];
+      const TABS = [['me', tr('我', 'Me')], ['boards', tr('榜单', 'Boards')], ['ponds', tr('串门', 'Visit')], ['arena', tr('竞技房', 'Arena')], ['news', tr('消息', 'News')]];
       const paintTabs = () => {
         tabs.innerHTML = '';
         for (const [k, label] of TABS) {
           tabs.append(h('button', { class: `so-tab ${tab === k ? 'on' : ''}`, role: 'tab', 'aria-selected': tab === k ? 'true' : 'false',
-            onclick: () => { sfx.click(); tab = k; paintTabs(); paint(); } }, label, k === 'news' && S.unseen > 0 ? h('b', { class: 'badge' }, S.unseen) : null));
+            onclick: () => {
+              sfx.click();
+              if (k === 'arena') {
+                close();
+                if (ui.openArena) ui.openArena();
+                return;
+              }
+              tab = k;
+              paintTabs();
+              paint();
+            } }, label, k === 'news' && S.unseen > 0 ? h('b', { class: 'badge' }, S.unseen) : null));
         }
       };
       paper.append(h('h2', {}, tr('钓友', 'Anglers')), tabs, body);
@@ -3475,7 +3495,7 @@ export function createSocial(game, ui, engine) {
   /* ---------- boards ---------- */
 
   const BOARDS = [['total', '总尾数', 'Fish landed'], ['biggest', '单尾最大', 'Biggest fish'], ['species', '图鉴', 'Fish log'], ['lost', '跑鱼数', 'Got away']];
-  const B = { board: 'total', scope: 'all', species: '', page: 0, showSkyline: true };
+  const B = { board: 'total', scope: 'all', species: '', page: 0, boardMode: 'public', showSkyline: true };
   async function paintBoards(body, close) {
     let lbObs = null;
     let wasAttached = false;
@@ -3505,6 +3525,7 @@ export function createSocial(game, ui, engine) {
           if (close) close();
           S.openTank(uid);
         },
+        showBoardModeToggle: !!P.isDev,
         zh
       });
       ensureSocialLoadingEnhancement(body);
@@ -5275,6 +5296,9 @@ export function createSocial(game, ui, engine) {
   S.api = api;
   S.state = () => ({ online: S.online, user: S.user && S.user.name, userId: S.user && S.user.id, luck: S.me && S.me.luck, raid: S.raid && S.raid.name, unseen: S.unseen });
   S.tankData = () => S.tank;
+  S.arena = createArenaSystem({ game, ui, social: S, apiCall: api, refreshMe });
+  S.openArena = () => S.arena && S.arena.open && S.arena.open();
+  ui.openArena = S.openArena;
 
   (async () => {
     const hasSavedAuth = Boolean(S.user || readAuthSession().savedCred);

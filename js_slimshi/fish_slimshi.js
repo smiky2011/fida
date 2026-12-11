@@ -440,16 +440,12 @@ export const LOOKS = {
    of canines at the front, and how many rows. Restricted strictly to genuinely toothy hunters;
    sparse, fine, natural bone-ivory fangs rather than dense white combs. */
 const TEETH = {
-  pike:       { up: [4, 0.0015], lo: [6, 0.0026], canine: 0.0036, rows: 1 },
-  hairtail:   { up: [4, 0.0032], lo: [5, 0.0026], canine: 0.0072, rows: 1 },
-  walleye:    { up: [5, 0.0016], lo: [5, 0.0017], canine: 0.0036, rows: 1 },
-  salmon:     { up: [5, 0.0018], lo: [5, 0.0018], rows: 1 },
-  browntrout: { up: [5, 0.0018], lo: [5, 0.0018], rows: 1 },
-  rainbow:    { up: [5, 0.0016], lo: [5, 0.0016], rows: 1 },
-  char:       { up: [5, 0.0019], lo: [5, 0.0019], rows: 1 },
-  grouper:    { up: [5, 0.0017], lo: [6, 0.0019], canine: 0.0030, rows: 1 },
-  seabream:   { up: [4, 0.0020], lo: [4, 0.0019], canine: 0.0034, rows: 1 },
-  snakehead:  { up: [5, 0.0017], lo: [5, 0.0019], canine: 0.0028, rows: 1 }
+  pike:       { up: [5, 0.0016], lo: [7, 0.0028], canine: 0.0038, rows: 1 },
+  hairtail:   { up: [5, 0.0034], lo: [6, 0.0028], canine: 0.0076, rows: 1 },
+  walleye:    { up: [6, 0.0017], lo: [6, 0.0018], canine: 0.0038, rows: 1 },
+  salmon:     { up: [6, 0.0019], lo: [6, 0.0019], rows: 1 },
+  browntrout: { up: [6, 0.0019], lo: [6, 0.0019], rows: 1 },
+  char:       { up: [6, 0.0020], lo: [6, 0.0020], rows: 1 }
 };
 
 /* How each body swims: tail-tip half amplitude at cruise (of body length), the body wave's
@@ -1913,31 +1909,7 @@ function eyeTexture(gold = '#c9a040', irisStemOverride = null, lookId = '') {
   const hiC = baseC.clone().lerp(new THREE.Color('#fff6d2'), 0.46);
   const greenC = baseC.clone().lerp(new THREE.Color('#7ec4a0'), 0.34);
   const deepC = baseC.clone().multiplyScalar(0.42);
-  const glassEye = lookId === 'walleye' || gold === '#c8d8c0';
-  const tapGold = glassEye ? new THREE.Color('#d9cb74') : hiC.clone().lerp(new THREE.Color('#f1d57d'), 0.45);
-  const tapOlive = glassEye ? new THREE.Color('#748b4e') : greenC.clone().lerp(new THREE.Color('#94d0ae'), 0.2);
   const hex = (col) => `#${col.getHexString()}`;
-  const paintVelvetPupil = () => {
-    const velvet = g.createRadialGradient(S * 0.494, S * 0.496, 0, S * 0.506, S * 0.5, S * 0.112);
-    velvet.addColorStop(0, 'rgba(0,0,0,0.98)');
-    velvet.addColorStop(0.55, 'rgba(1,2,6,0.94)');
-    velvet.addColorStop(1, 'rgba(2,4,10,0)');
-    g.fillStyle = velvet;
-    g.beginPath(); g.ellipse(S * 0.506, S * 0.5, S * 0.112, S * 0.104, 0.12, 0, Math.PI * 2); g.fill();
-  };
-  const paintRetroSheen = () => {
-    const tap = g.createRadialGradient(S * 0.58, S * 0.47, 0, S * 0.55, S * 0.5, S * 0.22);
-    tap.addColorStop(0, `rgba(${Math.round(tapGold.r * 255)},${Math.round(tapGold.g * 255)},${Math.round(tapGold.b * 255)},${glassEye ? '0.44' : '0.18'})`);
-    tap.addColorStop(0.58, `rgba(${Math.round(tapOlive.r * 255)},${Math.round(tapOlive.g * 255)},${Math.round(tapOlive.b * 255)},${glassEye ? '0.32' : '0.12'})`);
-    tap.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = tap;
-    g.beginPath(); g.ellipse(S * 0.55, S * 0.5, S * 0.22, S * 0.18, -0.14, 0, Math.PI * 2); g.fill();
-    const tap2 = g.createRadialGradient(S * 0.39, S * 0.62, 0, S * 0.39, S * 0.62, S * 0.09);
-    tap2.addColorStop(0, glassEye ? 'rgba(212,236,174,0.18)' : 'rgba(235,246,255,0.08)');
-    tap2.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = tap2;
-    g.beginPath(); g.arc(S * 0.39, S * 0.62, S * 0.09, 0, Math.PI * 2); g.fill();
-  };
   // deep limbal socket base
   g.fillStyle = '#120f09'; g.fillRect(0, 0, S, S);
   // layered metallic iris ring: outer limbal ring -> golden/silver-green stroma -> bright pupillary collarette
@@ -1977,7 +1949,6 @@ function eyeTexture(gold = '#c9a040', irisStemOverride = null, lookId = '') {
   pg.addColorStop(0, '#02040a'); pg.addColorStop(0.75, '#05080f'); pg.addColorStop(1, '#120e06');
   g.fillStyle = pg;
   g.beginPath(); g.ellipse(S * 0.506, S * 0.5, S * 0.195, S * 0.185, 0.12, 0, Math.PI * 2); g.fill();
-  paintVelvetPupil();
   // dorsal orbital brow & anterior tear-caruncle (泪阜) ambient shadow
   const cg = g.createRadialGradient(S * 0.52, S * 0.55, S * 0.30, S * 0.5, S * 0.5, S * 0.5);
   cg.addColorStop(0, 'rgba(0,0,0,0)');
@@ -1987,8 +1958,15 @@ function eyeTexture(gold = '#c9a040', irisStemOverride = null, lookId = '') {
   const car = g.createRadialGradient(S * 0.82, S * 0.44, 0, S * 0.82, S * 0.44, S * 0.24);
   car.addColorStop(0, 'rgba(14,9,5,0.42)'); car.addColorStop(1, 'rgba(14,9,5,0)');
   g.fillStyle = car; g.beginPath(); g.arc(S * 0.82, S * 0.44, S * 0.24, 0, Math.PI * 2); g.fill();
-  // Internal retroreflective sheen stays subtle so the outer cornea glint can parallax cleanly over it.
-  paintRetroSheen();
+  // primary sky dome wet glint + subtle secondary water-bounce crescent
+  const hl = g.createRadialGradient(S * 0.36, S * 0.33, 0, S * 0.36, S * 0.33, S * 0.115);
+  hl.addColorStop(0, 'rgba(255,255,252,0.90)');
+  hl.addColorStop(0.45, 'rgba(255,254,245,0.38)');
+  hl.addColorStop(1, 'rgba(255,255,250,0)');
+  g.fillStyle = hl; g.beginPath(); g.arc(S * 0.36, S * 0.33, S * 0.115, 0, Math.PI * 2); g.fill();
+  const hl2 = g.createRadialGradient(S * 0.64, S * 0.68, 0, S * 0.64, S * 0.68, S * 0.065);
+  hl2.addColorStop(0, 'rgba(220,242,255,0.28)'); hl2.addColorStop(1, 'rgba(220,242,255,0)');
+  g.fillStyle = hl2; g.beginPath(); g.arc(S * 0.64, S * 0.68, S * 0.065, 0, Math.PI * 2); g.fill();
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   t.userData.shared = true;
   const irisStem = resolveOptionalStem(irisStemOverride) || resolveOptionalStem(EYE_IRIS_STEM);
@@ -2028,8 +2006,15 @@ function eyeTexture(gold = '#c9a040', irisStemOverride = null, lookId = '') {
         pup.addColorStop(1, 'rgba(2,4,10,0)');
         g.fillStyle = pup;
         g.beginPath(); g.arc(S / 2, S / 2, S * 0.195, 0, Math.PI * 2); g.fill();
-        paintVelvetPupil();
-        paintRetroSheen();
+        // primary sky dome wet glint + subtle secondary water-bounce crescent
+        const fhl = g.createRadialGradient(S * 0.36, S * 0.33, 0, S * 0.36, S * 0.33, S * 0.115);
+        fhl.addColorStop(0, 'rgba(255,255,252,0.90)');
+        fhl.addColorStop(0.45, 'rgba(255,254,245,0.38)');
+        fhl.addColorStop(1, 'rgba(255,255,250,0)');
+        g.fillStyle = fhl; g.beginPath(); g.arc(S * 0.36, S * 0.33, S * 0.115, 0, Math.PI * 2); g.fill();
+        const fhl2 = g.createRadialGradient(S * 0.64, S * 0.68, 0, S * 0.64, S * 0.68, S * 0.065);
+        fhl2.addColorStop(0, 'rgba(220,242,255,0.28)'); fhl2.addColorStop(1, 'rgba(220,242,255,0)');
+        g.fillStyle = fhl2; g.beginPath(); g.arc(S * 0.64, S * 0.68, S * 0.065, 0, Math.PI * 2); g.fill();
         t.needsUpdate = true;
       };
       if (deferFishAssetMutations) {
@@ -2351,10 +2336,10 @@ function bake(mesh) {
 /* mouth shapes: where the gape ends (u), how far it tilts, how deep and wide the groove is,
    how far the lower jaw juts */
 const MOUTH = {
-  big: { end: 0.838, tilt: 0.18, depth: 1.08, w: 0.205, jut: 0.018, apY: 0.50, face: 0.08 },
-  terminal: { end: 0.918, tilt: 0.08, depth: 0.74, w: 0.125, jut: 0.001, apY: 0.80, face: 0.0 },
-  upturned: { end: 0.902, tilt: 1.18, depth: 0.86, w: 0.125, jut: 0.014, apY: 0.70, face: 0.78 },
-  inferior: { end: 0.928, tilt: -0.74, depth: 0.72, w: 0.145, jut: -0.011, apY: 0.68, face: -0.58 }
+  big: { end: 0.845, tilt: 0.22, depth: 0.9, w: 0.17, jut: 0.014, apY: 0.55, face: 0.1 },
+  terminal: { end: 0.92, tilt: 0.1, depth: 0.7, w: 0.13, jut: 0.0, apY: 0.82, face: 0.0 },
+  upturned: { end: 0.915, tilt: 0.9, depth: 0.75, w: 0.13, jut: 0.008, apY: 0.78, face: 0.5 },
+  inferior: { end: 0.935, tilt: -0.6, depth: 0.6, w: 0.12, jut: -0.006, apY: 0.72, face: -0.45 }
 };
 /* ---------- body surface ---------- */
 
@@ -2379,7 +2364,7 @@ function profileAt(L, O, u) {
     const kw = 0.03 + 0.97 * Math.pow(t, 0.75);
     top *= kh; bot *= kh; wid *= kw;
   }
-  const mouthY = L.mouth === 'upturned' ? 0.48 : L.mouth === 'inferior' ? -0.42 : L.mouth === 'big' ? 0.08 : 0;
+  const mouthY = L.mouth === 'upturned' ? 0.35 : L.mouth === 'inferior' ? -0.35 : 0;
   const centerY = u > 0.85 ? mouthY * (top + bot) * 0.5 * ((u - 0.85) / 0.15) : 0;
   // ahead of the eye the snout tapers convexly (t^2, zero concave S-inflection) into the lips
   if (u > 0.885) {
@@ -2647,76 +2632,78 @@ function lipRingPoint(L, O, M, P, cy, ri, v, lookId = '', basePt = null, prevPt 
   const a = v * Math.PI * 2 - Math.PI / 2;
   const ca = Math.cos(a), sa = Math.sin(a);
   const ca2 = ca * ca;
-  const guild = mouthGuildOf(L, lookId);
-  const pelagic = guild === 'pelagic';
-  const predator = guild === 'big' || (PREDATOR_JAW_LOOKS.has(lookId) && guild === 'terminal');
-  const cyprinid = guild === 'inferior' || (!pelagic && !predator && guild !== 'upturned');
+  const pelagic = PELAGIC_NOSE_LOOKS.has(lookId);
+  const predator = !pelagic && (PREDATOR_JAW_LOOKS.has(lookId) || (L.mouth === 'big' && !CYPRINID_LIP_LOOKS.has(lookId)));
+  const cyprinid = !pelagic && !predator;
   const bPt = basePt || (() => { const q = sectionPoint(L, O, LIP_U, v); return [q.x, q.y, q.z]; })();
   const rBasePt = rictusBase || (() => { const q = sectionPoint(L, O, LIP_U, 0.25); return [q.x, q.y, q.z]; })();
 
+  // Continuation of the exact cheek width & slope to the rictus corner (with subtle 3-5% corner tuck, zero beak pinch)
   const rictusW = Math.max(1e-4, Math.abs(rBasePt[0]));
   const rictusZ = rBasePt[2];
-  const dzRictus = guild === 'big' ? 0.0084 : pelagic ? 0.0074 : guild === 'upturned' ? 0.0076 : 0.0066;
+  const dzRictus = pelagic ? 0.0078 : predator ? 0.0070 : 0.0068;
   let dxDzRictus = -rictusW * 8.5;
   if (rictusPrev) {
     const dzP = Math.max(0.0025, rictusZ - rictusPrev[2]);
     dxDzRictus = clamp((rictusW - Math.abs(rictusPrev[0])) / dzP, -rictusW * 18, -rictusW * 2);
   }
-  const cornerTuck = guild === 'big' ? 0.99 : pelagic ? 0.94 : 0.96;
-  const wCorner = clamp((rictusW + dxDzRictus * dzRictus) * cornerTuck, rictusW * 0.74, rictusW * 0.98);
+  const cornerTuck = pelagic ? 0.95 : predator ? 0.97 : 0.96;
+  const wCorner = clamp((rictusW + dxDzRictus * dzRictus) * cornerTuck, rictusW * 0.76, rictusW * 0.95);
 
   const upH = P.centerY + P.top - cy, loH = cy - P.centerY + P.bot;
   const H = sa >= 0 ? upH : loH;
   let apUp, apLo, snoutSpan;
-  if (guild === 'upturned') {
-    apUp = 0.11; apLo = 0.28; snoutSpan = 0.024;
-  } else if (guild === 'inferior') {
-    apUp = 0.24; apLo = 0.13; snoutSpan = 0.018;
-  } else if (guild === 'big') {
-    apUp = 0.13; apLo = 0.17; snoutSpan = 0.022;
-  } else if (pelagic) {
-    apUp = 0.10; apLo = 0.10; snoutSpan = 0.026;
+  if (pelagic) {
+    apUp = L.mouth === 'upturned' ? 0.17 : 0.12;
+    apLo = L.mouth === 'upturned' ? 0.20 : 0.11;
+    snoutSpan = 0.028;
+  } else if (predator) {
+    apUp = 0.15; apLo = 0.16;
+    snoutSpan = 0.026;
   } else {
-    apUp = 0.13; apLo = 0.14; snoutSpan = 0.020;
+    apUp = L.mouth === 'inferior' ? 0.21 : L.mouth === 'upturned' ? 0.17 : 0.18;
+    apLo = L.mouth === 'inferior' ? 0.15 : L.mouth === 'upturned' ? 0.20 : 0.17;
+    snoutSpan = 0.022;
   }
   const apSide = sa >= 0 ? apUp : apLo;
 
+  // C2 jaw character: flush bullet cone (pelagic), proud lower symphysis (predator), gentle cushion overhang (cyprinid)
   const upArch = sa > 0 ? sa * sa : 0;
   const loArch = sa < 0 ? sa * sa : 0;
   let jawZ = 0, chinContour = 0;
-  if (guild === 'upturned') {
-    jawZ = 0.0078 * loArch - 0.0022 * upArch;
-    chinContour = -0.0026 * loArch * loArch;
-  } else if (guild === 'inferior') {
-    jawZ = 0.0048 * upArch - 0.0052 * loArch;
-    chinContour = 0.0014 * loArch;
-  } else if (guild === 'big') {
-    const symK = SALMONID_JAW_LOOKS.has(lookId) ? 0.0030 : 0.0062;
-    jawZ = symK * loArch - 0.0012 * upArch;
-    chinContour = loArch * loArch * (SALMONID_JAW_LOOKS.has(lookId) ? 0.0006 : 0.0014);
-  } else if (pelagic) {
-    jawZ = 0.0004 * loArch - 0.0003 * upArch;
+  if (pelagic) {
+    jawZ = L.mouth === 'upturned'
+      ? (0.0042 * loArch - 0.0014 * upArch)
+      : (0.0003 * loArch - 0.0002 * upArch);
+  } else if (predator) {
+    const symK = SALMONID_JAW_LOOKS.has(lookId) ? 0.0024 : 0.0048;
+    jawZ = symK * loArch - 0.0010 * upArch;
+    chinContour = loArch * loArch * (SALMONID_JAW_LOOKS.has(lookId) ? 0.0005 : 0.0010);
+  } else if (L.mouth === 'inferior') {
+    jawZ = 0.0034 * upArch - 0.0036 * loArch;
+  } else if (L.mouth === 'upturned') {
+    jawZ = 0.0036 * loArch - 0.0012 * upArch;
   } else {
-    jawZ = 0.0014 * upArch - 0.0006 * loArch;
+    jawZ = 0.0012 * upArch - 0.0005 * loArch;
   }
 
-  const faceTilt = clamp((M.face || 0) * 0.48, -0.28, 0.34);
+  // Exact elliptical mouth arch (ca, sa => exponent 1.00, zero 4-corner diamond pinch!) on a parabolic (x, z) nose cone
+  const faceTilt = clamp((M.face || 0) * 0.42, -0.20, 0.22);
   const tx = ca * wCorner;
   const ty = cy + sa * H * apSide - chinContour;
-  const zMidline = Math.max(bPt[2] + 0.008, O.z(LIP_U) + snoutSpan + jawZ - (ty - cy) * faceTilt);
+  const zMidline = Math.max(bPt[2] + 0.010, O.z(LIP_U) + snoutSpan + jawZ - (ty - cy) * faceTilt);
   const zCorner = rictusZ + dzRictus;
   const tz = lerp(zMidline, zCorner, ca2);
 
-  const th0 = guild === 'inferior' ? 0.40 : guild === 'big' ? 0.50 : pelagic ? 0.60 : 0.48;
-  const th1 = Math.PI * 0.50;
+  // Compact anatomical lip border thickness (1.0..3.2 mm), tangent-matched at th0 > 0
+  const th0 = pelagic ? 0.62 : predator ? 0.54 : 0.46;
+  const th1 = Math.PI * 0.49;
   const c0 = Math.cos(th0), s0 = Math.sin(th0);
-  const rMax = guild === 'inferior' ? 0.0040 : guild === 'big' ? 0.0028 : pelagic ? 0.0016 : 0.0022;
-  const lipMul = guild === 'inferior' ? 0.16 : guild === 'big' ? 0.12 : pelagic ? 0.068 : 0.10;
+  const rMax = cyprinid ? 0.0032 : predator ? 0.0024 : 0.0018;
+  const lipMul = cyprinid ? 0.13 : predator ? 0.10 : 0.075;
   const lipThick = clamp(Math.min(upH, loH) * lipMul, 0.0010, rMax);
-  const rEff = lipThick * (1 - 0.55 * ca2);
-  // Almond slit: inner aperture is thin at the midline, pinched at the commissure — never a round O-ring
-  const slitMid = guild === 'big' ? 0.010 : guild === 'upturned' ? 0.008 : guild === 'inferior' ? 0.009 : 0.007;
-  const slotFloor = slitMid * (0.12 + 0.88 * ca2);
+  const rEff = lipThick * (1 - 0.62 * ca2);
+  const slotFloor = (pelagic ? 0.022 : 0.032) * (1 - 0.86 * ca2);
 
   if (kind === 'snout') {
     const s = tRing;
@@ -2746,20 +2733,17 @@ function lipRingPoint(L, O, M, P, cy, ri, v, lookId = '', basePt = null, prevPt 
     const th = lerp(th0, th1, tRing);
     const hk = clamp(Math.cos(th) / c0, 0, 1);
     const fk = (Math.sin(th) - s0) / (1 - s0);
-    const ridge = Math.sin(tRing * Math.PI) * lipThick * (guild === 'inferior' ? 2.4 : guild === 'big' ? 1.8 : 1.35);
-    const wRoll = Math.max(wCorner * 0.70, wCorner - lipThick * 1.05 * (1 - hk) + ridge * (1 - 0.55 * ca2));
+    const wRoll = Math.max(wCorner * 0.72, wCorner - lipThick * 1.15 * (1 - hk));
     const hf = apSide * lerp(slotFloor, 1.0, hk);
-    const yRoll = cy + sa * H * hf - chinContour * hk;
-    const zRoll = tz + rEff * fk * (0.72 + 0.28 * (1 - ca2));
-    return [ca * wRoll, yRoll, zRoll];
+    return [ca * wRoll, cy + sa * H * hf - chinContour * hk, tz + rEff * fk];
   }
 
-  const wRollEnd = Math.max(wCorner * 0.70, wCorner - lipThick * 1.05);
-  const wIn = Math.max(wCorner * 0.58, wRollEnd - lipThick * 1.45 * tRing);
-  const cavOpen = guild === 'big' ? 0.09 : 0.07;
-  const hf = apSide * lerp(slotFloor, cavOpen, tRing);
-  const dzIn = rEff * (0.85 - 2.2 * tRing) - 0.0048 * tRing;
-  return [ca * wIn, cy + sa * H * hf - chinContour * (1 - tRing), tz + dzIn];
+  // 'in': turn smoothly back into the oral vestibule where teeth (ring6) and cavity (ring7) attach
+  const wRollEnd = Math.max(wCorner * 0.72, wCorner - lipThick * 1.15);
+  const wIn = Math.max(wCorner * 0.62, wRollEnd - lipThick * 1.6 * tRing);
+  const hf = apSide * lerp(slotFloor, 0.38, tRing);
+  const dzIn = rEff * (1.0 - 2.1 * tRing) - 0.0042 * tRing;
+  return [ca * wIn, cy + sa * H * hf, tz + dzIn];
 }
 
 /* Near the corners of the mouth the jaws taper to a natural V-shaped rictus corner so the gape
@@ -3057,23 +3041,22 @@ function cavityTexture(L, lookId = '') {
   const bc = document.createElement('canvas'); bc.width = W; bc.height = H;
   const bg = bc.getContext('2d', { willReadFrequently: true });
   const paintBase = () => {
-    // u: depth (lip rim → pharynx), v: around (floor at 0/1, palate at 0.5)
+    // u: depth (front → throat), v: around the mouth (floor at 0 and 1, palate at 0.5)
+    // Pre-occluded cool pearl-ivory / muted beige oral mucosa fading rapidly into deep pharyngeal shadow (#141113)
     const baseGrad = g.createLinearGradient(0, 0, W, 0);
-    baseGrad.addColorStop(0, '#e0c4ba');
-    baseGrad.addColorStop(0.12, '#c49a92');
-    baseGrad.addColorStop(0.26, '#7a4a4c');
-    baseGrad.addColorStop(0.44, '#2e161a');
-    baseGrad.addColorStop(0.68, '#12080a');
-    baseGrad.addColorStop(1, '#050304');
+    baseGrad.addColorStop(0, '#787270');
+    baseGrad.addColorStop(0.16, '#5c5656');
+    baseGrad.addColorStop(0.34, '#2c2729');
+    baseGrad.addColorStop(0.58, '#161214');
+    baseGrad.addColorStop(1, '#0e0b0d');
     g.fillStyle = baseGrad; g.fillRect(0, 0, W, H);
     bg.fillStyle = '#808080'; bg.fillRect(0, 0, W, H);
-    // pale cartilaginous lip rim + vomer / palatine vault striae
-    for (let i = 0; i < 14; i++) {
-      const y = H * (0.18 + 0.64 * i / 13);
-      g.strokeStyle = `rgba(236,214,204,${0.07 + 0.04 * Math.sin(i)})`; g.lineWidth = 0.95;
-      g.beginPath(); g.moveTo(W * 0.02, y); g.lineTo(W * 0.28, y + Math.sin(i * 1.6) * 1.4); g.stroke();
-      bg.strokeStyle = 'rgba(150,150,150,0.22)'; bg.lineWidth = 1.05;
-      bg.beginPath(); bg.moveTo(W * 0.02, y); bg.lineTo(W * 0.28, y + Math.sin(i * 1.6) * 1.4); bg.stroke();
+    for (let i = 0; i < 12; i++) {
+      const y = H * (0.34 + 0.32 * i / 12);
+      g.strokeStyle = `rgba(216,210,204,${0.035 + 0.015 * Math.sin(i)})`; g.lineWidth = 0.9;
+      g.beginPath(); g.moveTo(W * 0.04, y); g.lineTo(W * 0.34, y + Math.sin(i * 1.7) * 1.1); g.stroke();
+      bg.strokeStyle = 'rgba(136,136,136,0.18)'; bg.lineWidth = 1.0;
+      bg.beginPath(); g.moveTo(W * 0.04, y); g.lineTo(W * 0.34, y + Math.sin(i * 1.7) * 1.1); bg.stroke();
     }
     // median palatine raphe
     g.strokeStyle = 'rgba(210,180,176,0.18)'; g.lineWidth = 1.6;
@@ -3255,17 +3238,17 @@ function makeFishMaterial(slot, lookId, L, variant, U) {
       return lamMat;
     }
     case 'iris': {
-      const iTex = eyeTexture(L.gold ? '#e0b040' : L.glassEye ? '#c8d8c0' : '#c9a040', irisStemFor(lookId), lookId);
+      const iTex = eyeTexture(L.gold ? '#e0b040' : L.glassEye ? '#c8d8c0' : '#c9a040', irisStemFor(lookId));
       return swimify(new THREE.MeshPhysicalMaterial({
         map: iTex,
         bumpMap: iTex,
         bumpScale: 0.0008,
-        roughness: L.glassEye ? 0.16 : 0.20,
-        metalness: L.gold ? 0.34 : L.glassEye ? 0.18 : anatomyGuildOf(lookId) === 'pelagic' ? 0.30 : 0.22,
-        clearcoat: L.glassEye ? 0.62 : 0.45,
-        clearcoatRoughness: L.glassEye ? 0.08 : 0.12,
-        iridescence: L.glassEye ? 0.92 : anatomyGuildOf(lookId) === 'pelagic' ? 0.42 : 0.18,
-        iridescenceIOR: L.glassEye ? 1.38 : 1.42,
+        roughness: 0.20,
+        metalness: L.gold ? 0.34 : anatomyGuildOf(lookId) === 'pelagic' ? 0.30 : 0.22,
+        clearcoat: 0.45,
+        clearcoatRoughness: 0.12,
+        iridescence: L.glassEye ? 0.85 : anatomyGuildOf(lookId) === 'pelagic' ? 0.42 : 0.18,
+        iridescenceIOR: 1.42,
         side: THREE.DoubleSide
       }), U);
     }
@@ -3273,17 +3256,17 @@ function makeFishMaterial(slot, lookId, L, variant, U) {
       return swimify(new THREE.MeshPhysicalMaterial({ color: 0x050709, roughness: 0.12, clearcoat: 0.85, clearcoatRoughness: 0.06 }), U);
     case 'cornea': {
       const corMat = swimify(new THREE.MeshPhysicalMaterial({
-        color: 0xf3fbff,
+        color: 0x05090d,
         roughness: 0.04,
         metalness: 0,
         clearcoat: 1.0,
         clearcoatRoughness: 0.018,
-        ior: 1.38,
+        ior: 1.48,
         reflectivity: 1.0,
         specularIntensity: 1.0,
-        envMapIntensity: 1.28,
+        envMapIntensity: 1.18,
         transparent: true,
-        opacity: 0.075,
+        opacity: 0.06,
         depthWrite: false
       }), U, 'cornea');
       corMat.userData.isCornea = true;
@@ -3420,60 +3403,6 @@ function billfishRostrumGeos(L, O, J) {
   return { dorsal, ventral, mandible };
 }
 
-function rictusMembraneGeo(L, O, J, BG, lookId) {
-  if (L.bill || lookId === 'bluefin' || lookId === 'skipjack' || lookId === 'mackerel' || lookId === 'sardine' || lookId === 'horsemackerel') return null;
-  const { q1, q3, rings } = BG;
-  const pro = PROTRUDE[lookId] || 0;
-  const wz = J.wz, wzLower = J.wzLower, wp = (z) => (pro ? smooth01(J.zLip - 0.035, J.zLip + 0.01, z) : 0);
-  const span = Math.max(1e-4, J.zLip - J.zH);
-  const rows = [];
-  for (const row of rings) {
-    if (!row.jaw) continue;
-    const p = row.pts[q1];
-    const t = (p[2] - J.zH) / span;
-    if (t < 0.02 || t > 0.90) continue;
-    rows.push({ t, p1: row.pts[q1], p3: row.pts[q3] });
-  }
-  if (rows.length < 3) return null;
-  const ACROSS = 5;
-  const pos = [], uv = [], rig = [], piv = [], idx = [];
-  const grid = [];
-  for (const row of rows) {
-    const ids = [];
-    for (const side of [1, -1]) {
-      const p = side > 0 ? row.p1 : row.p3;
-      const sx = Math.sign(p[0]) || side;
-      for (let a = 0; a < ACROSS; a++) {
-        const ta = a / (ACROSS - 1);
-        const fold = Math.sin(ta * Math.PI);
-        // Stay on the rictus surface: tuck slightly into the oral opening (‑z), never through the snout (‑|x|)
-        const x = p[0] * (1 - 0.008 * fold) + sx * 0.0010 * (1 - fold);
-        const y = p[1] + (0.5 - ta) * 0.00035;
-        const z = p[2] - 0.0032 * fold;
-        const id = ta < 0.5 ? 8 : 7;
-        const wBase = ta < 0.5 ? wz(z) : wzLower(z, y);
-        const w = wBase * lerp(0.28, 0.97, fold);
-        pos.push(x, y, z);
-        uv.push(0.90 + row.t * 0.05, (side > 0 ? 0.30 : 0.70) + ta * 0.04);
-        rig.push(id, w, sx, wp(z));
-        piv.push(0, J.yH, J.zH);
-        ids.push(pos.length / 3 - 1);
-      }
-    }
-    grid.push(ids);
-  }
-  for (let r = 0; r < grid.length - 1; r++) {
-    for (const off of [0, ACROSS]) {
-      for (let a = 0; a < ACROSS - 1; a++) {
-        const a0 = grid[r][off + a], a1 = grid[r][off + a + 1];
-        const b0 = grid[r + 1][off + a], b1 = grid[r + 1][off + a + 1];
-        idx.push(a0, b0, a1, a1, b0, b1);
-        idx.push(a0, a1, b0, a1, b1, b0);
-      }
-    }
-  }
-  return bakeRiggedGeo(pos, uv, rig, piv, idx);
-}
 
 function getFishTemplate(lookId, L, hi) {
   const key = `${lookId}|${hi ? 1 : 0}`;
@@ -3815,19 +3744,18 @@ function getFishTemplate(lookId, L, hi) {
   const eyeIrisDisc = (r, theta) => {
     const gg = new THREE.SphereGeometry(r, hi ? 28 : 18, hi ? 10 : 7, 0, Math.PI * 2, 0, theta);
     const pp = gg.attributes.position, uv = gg.attributes.uv;
-      const yLimbus = r * Math.cos(theta) * 0.68;
-      const yPupil = r * 0.58;
+    const yLimbus = r * Math.cos(theta);
+    const yApex = r * 0.90;
     for (let k = 0; k < pp.count; k++) {
       const x = pp.getX(k), y = pp.getY(k), z = pp.getZ(k);
       const th = Math.acos(Math.min(1, Math.max(-1, y / r)));
       const uRad = clamp(th / theta, 0, 1);
       const az = Math.atan2(z, x);
       // Concave-recessed iris dish: outer rim at yLimbus, stroma collarette peaking slightly then dipping at pupil
-        const dish = Math.pow(uRad, 1.18);
-        const collarette = Math.exp(-Math.pow((uRad - 0.46) / 0.16, 2)) * r * 0.040;
-        const pupilCup = Math.exp(-Math.pow(uRad / 0.18, 2)) * r * 0.072;
-        const ny = lerp(yPupil, yLimbus, dish) + collarette - pupilCup;
-        const rr = Math.sin(th) * r * lerp(0.84, 0.997, Math.pow(uRad, 0.82));
+      const dish = Math.pow(uRad, 1.35);
+      const collarette = Math.exp(-Math.pow((uRad - 0.44) / 0.18, 2)) * r * 0.028;
+      const ny = lerp(yApex, yLimbus, dish) + collarette;
+      const rr = Math.sin(th) * r * 0.995;
       pp.setXYZ(k, Math.cos(az) * rr, ny, Math.sin(az) * rr);
       uv.setXY(k, 0.5 + 0.5 * Math.cos(az) * uRad, 0.5 + 0.5 * Math.sin(az) * uRad);
     }
@@ -3860,13 +3788,13 @@ function getFishTemplate(lookId, L, hi) {
     ball.position.copy(ctr); ball.userData.rig = eyeRig;
     group.add(ball);
     // Dark spherical teleost crystalline lens bead protruding gently through the center of the pupil
-    const pupilBead = new THREE.Mesh(new THREE.SphereGeometry(er * 0.29, hi ? 16 : 10, hi ? 12 : 8), ballMat);
-    pupilBead.position.copy(ctr).addScaledVector(n, er * 0.22);
+    const pupilBead = new THREE.Mesh(new THREE.SphereGeometry(er * 0.37, hi ? 16 : 10, hi ? 12 : 8), ballMat);
+    pupilBead.position.copy(ctr).addScaledVector(n, er * 0.59);
     pupilBead.userData.rig = eyeRig;
     group.add(pupilBead);
     // Recessed golden crystalline iris disc (fish_eye_gold_iris_crystalline) behind the wet anterior chamber
     const iris = new THREE.Mesh(eyeIrisDisc(er * 1.002, Math.PI * 0.42), irisMat);
-    iris.position.copy(ctr).addScaledVector(n, -er * 0.10); iris.quaternion.copy(q); iris.userData.rig = eyeRig;
+    iris.position.copy(ctr); iris.quaternion.copy(q); iris.userData.rig = eyeRig;
     group.add(iris);
     // the lid: the cheek's own skin, rolling over the edge of the socket and gripping the
     // ball. It uses the body material and the skin's own texture coordinates, so the cheek
@@ -3905,8 +3833,8 @@ function getFishTemplate(lookId, L, hi) {
     lid.computeVertexNormals();
     group.add(new THREE.Mesh(lid, body));
     // Overarching glossy wet cornea dome (clearcoat: 1, roughness: 0.04) catching crisp glints from every angle
-    const cor = new THREE.Mesh(eyeCap(er * 1.10, Math.PI * 0.34), corneaMat);
-    cor.position.copy(ctr).addScaledVector(n, er * 0.045); cor.quaternion.copy(q); cor.userData.rig = eyeRig;
+    const cor = new THREE.Mesh(eyeCap(er * 1.058, Math.PI * 0.385), corneaMat);
+    cor.position.copy(ctr); cor.quaternion.copy(q); cor.userData.rig = eyeRig;
     group.add(cor);
   }
 
@@ -4247,8 +4175,7 @@ function getFishTemplate(lookId, L, hi) {
       }
       if (rk.length) group.add(new THREE.Mesh(mergeGeometries(rk, false), rkMat));
     }
-    const memGeo = rictusMembraneGeo(L, O, J, BG, lookId);
-    if (memGeo) group.add(new THREE.Mesh(memGeo, SLOT_MAT.body));
+    
   }
 
   mergeByMaterial(group);

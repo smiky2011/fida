@@ -18,6 +18,7 @@ import { createStructures, nearestCover } from './structure_slimshi.js';
 import { rodFor, rodPowerFor, rodLengthFor, hookFor, hookFit, rodOverload, restDrag, rodLost, rigFit } from './gear_slimshi.js';
 import { sfx, setContinuous, fightSfx } from './audio_slimshi.js';
 import { buildJunk, buildShiba } from './critters_slimshi.js';
+import { runRaidShowdown } from './raidshowdown_slimshi.js';
 import { disposeTree } from './props_slimshi.js';
 import { createHookPhysics } from './hookphys_slimshi.js';
 import { spotHydrology, pressureNow } from './conditions_slimshi.js';
@@ -5170,7 +5171,11 @@ export function createRaid(game) {
   };
   R.afterReveal = () => {
     R.restoreReadyFromScoop();
-    if (R.steals >= 2) bus.emit('toast', 'caught');
+    if (R.steals >= 2) {
+      runRaidShowdown(game, (stats) => {
+        bus.emit('raid-caught', stats);
+      });
+    }
   };
   R.pipInfo = () => null;
   R.dispose = () => {

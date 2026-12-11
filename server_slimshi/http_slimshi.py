@@ -23,6 +23,7 @@ COOKIE = 'fida_sid_slimshi'
 LOG = bool(os.environ.get('FIDA_SOCIAL_LOG_SLIMSHI'))      # print refusals to stderr (debugging)
 MAX_BODY = 8192
 MAX_SAVE_BODY = 393216
+MAX_WEBHOOK_BODY = 131072
 
 
 class Social:
@@ -71,9 +72,10 @@ class Social:
             return self.send(h, 405, {'error': 'method', 'msg': 'POST only.'}, extra=[('Allow', 'POST')])
         origin = h.headers.get('Origin')
         host = (h.headers.get('X-Forwarded-Host') or h.headers.get('Host') or '').split(',')[0].strip()
-        if origin and host and origin.split('://', 1)[-1].rstrip('/') != host.rstrip('/'):
+        skip_origin_gate = name == 'billing_webhook'
+        if not skip_origin_gate and origin and host and origin.split('://', 1)[-1].rstrip('/') != host.rstrip('/'):
             return self.send(h, 403, {'error': 'origin', 'msg': 'Cross-site requests are not accepted.'})
-        if h.headers.get('Sec-Fetch-Site') not in (None, 'same-origin', 'none'):
+        if not skip_origin_gate and h.headers.get('Sec-Fetch-Site') not in (None, 'same-origin', 'none'):
             return self.send(h, 403, {'error': 'origin', 'msg': 'Cross-site requests are not accepted.'})
         ctype = (h.headers.get('Content-Type') or '').split(';')[0].strip().lower()
         if ctype != 'application/json':
@@ -84,7 +86,12 @@ class Social:
             n = int(h.headers.get('Content-Length', ''))
         except ValueError:
             return self.send(h, 411, {'error': 'length', 'msg': 'Content-Length required.'})
-        limit = MAX_SAVE_BODY if name in ('save_push', 'session_restore') else MAX_BODY
+        if name in ('save_push', 'session_restore'):
+            limit = MAX_SAVE_BODY
+        elif name == 'billing_webhook':
+            limit = MAX_WEBHOOK_BODY
+        else:
+            limit = MAX_BODY
         if n < 0 or n > limit:
             return self.send(h, 413, {'error': 'size', 'msg': 'Request too large.'})
         raw = h.rfile.read(n) if n else b'{}'
@@ -106,7 +113,7 @@ class Social:
         uid = self.api.session_user(tok)
         if needs_user and not uid:
             return self.send(h, 401, {'error': 'login', 'msg': 'Sign in first.'})
-        ctx = {'ip': ip, 'uid': uid}
+        ctx = {'ip': ip, 'uid': uid, 'headers': h.headers, 'raw_body': raw}
         try:
             out = fn(ctx, body)
         except Bad as e:

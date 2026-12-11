@@ -12,9 +12,31 @@ import hashlib
 import hmac
 import json
 import math
+import os
 import secrets
 import sys
+import threading
 
+from arena_slimshi import ArenaManager
+from billing_slimshi import (
+    BILLING_SKUS,
+    IAA_SLOTS,
+    MONTHLY_PASS_CAPACITY_BONUS,
+    MONTHLY_PASS_DAILY_CHUM,
+    MONTHLY_PASS_DAILY_COINS,
+    build_order_row,
+    create_checkout_session,
+    default_entitlements,
+    detect_provider,
+    ensure_entitlements,
+    extract_event,
+    merge_entitlements,
+    public_catalog,
+    resolve_billing_mode,
+    utc_day,
+    verify_checkout_metadata,
+    verify_webhook,
+)
 import rules_slimshi as R
 from rules_slimshi import BALANCE as B, dumps, now
 
@@ -25,6 +47,8 @@ ONLINE_WINDOW_S = 180
 LIVE_REPORT_MIN_KG = 3.0
 SAVE_MERGE_RETRIES = 4
 STALE_PURGE_INTERVAL_S = 30 * 60
+CLOUD_BASELINE_COINS = 700
+CLOUD_BASELINE_CHUM = 3
 
 
 class Bad(Exception):
@@ -273,12 +297,21 @@ def _merge_dex(a, b):
     return out
 
 
+def _merge_billing_entitlements(a, b, preferred):
+    if preferred is None and a is None and b is None:
+        return None
+    return merge_entitlements(a, b, preferred)
+
+
 class Api:
     def __init__(self, store):
         self.store = store
         self.take = R.limiter()
         self._presence_mem = {}
+        self._save_backfill_lock = threading.Lock()
+        self._last_backfill_sig = None
         self._last_stale_purge_at = 0.0
+        self.arena = ArenaManager(self, R, Bad)
         mode = str(getattr(self.store, 'storage_mode', '') or '')
         pg_mode = mode in ('neon-http', 'postgres')
         needs_schema_fallback = pg_mode or not getattr(self.store, '_evolved', False)
@@ -320,8 +353,17 @@ class Api:
             'hook': (self.hook, True), 'land': (self.land, True), 'lost': (self.lost, True),
             'pond': (self.pond, False), 'keep': (self.keep, True), 'guard': (self.guard, True),
             'release': (self.release, True), 'board': (self.board, False), 'ponds': (self.ponds, False),
+            'arena_list': (self.arena.list_rooms, False), 'arena_create': (self.arena.create_room, True),
+            'arena_join': (self.arena.join_room, True), 'arena_leave': (self.arena.leave_room, True),
+            'arena_ready': (self.arena.ready_room, True), 'arena_start': (self.arena.start_room, True),
+            'arena_state': (self.arena.room_state, False), 'arena_catch': (self.arena.catch_fish, True),
+            'arena_upgrade': (self.arena.upgrade, True),
             'steal': (self.steal, True), 'blast': (self.blast, True), 'carcasses': (self.carcasses, True),
             'sell': (self.sell, True), 'cook': (self.cook, True), 'eat': (self.eat, True),
+            'billing_catalog': (self.billing_catalog, False), 'order_create': (self.order_create, True),
+            'order_complete_sandbox': (self.order_complete_sandbox, True), 'order_status': (self.order_status, True),
+            'billing_claim_daily': (self.billing_claim_daily, True), 'iaa_reward_claim': (self.iaa_reward_claim, True),
+            'billing_webhook': (self.billing_webhook, False),
             'notices': (self.notices, True), 'seen': (self.seen, True),
         }
 
@@ -348,6 +390,45 @@ class Api:
         except (TypeError, ValueError):
             return None
         return parsed if isinstance(parsed, dict) else None
+
+    def _ensure_all_saves_backfilled(self):
+        with self._save_backfill_lock:
+            save_row = self.store.one(
+                'SELECT COUNT(*) AS save_cnt, COALESCE(MAX(updated), 0) AS max_upd FROM saves'
+            )
+            save_cnt = int(_row_pick(save_row, 'save_cnt', 'COUNT(*)', dflt=0) or 0)
+            max_upd = float(_row_pick(save_row, 'max_upd', dflt=0) or 0)
+            catch_cnt = int(self.store.val("SELECT COUNT(*) FROM catches WHERE state='landed'", (), 0) or 0)
+            sig = (save_cnt, max_upd, catch_cnt)
+            prev = self._last_backfill_sig
+            if prev == sig:
+                return False
+            if prev is not None:
+                prev_save_cnt, prev_max_upd, prev_catch_cnt = prev
+                saves_changed = (save_cnt != prev_save_cnt) or (max_upd != prev_max_upd)
+                catch_dropped = catch_cnt < prev_catch_cnt
+                if not saves_changed and not catch_dropped:
+                    self._last_backfill_sig = sig
+                    return False
+            with self.store.tx() as db:
+                rows = db.execute(
+                    '''SELECT s.user_id, s.data, COALESCE(u.is_dev, 0) AS u_dev
+                       FROM saves s
+                       JOIN users u ON u.id=s.user_id'''
+                ).fetchall()
+                for row in rows:
+                    try:
+                        parsed = json.loads(_row_get(row, 'data') or '')
+                    except (TypeError, ValueError):
+                        continue
+                    if not isinstance(parsed, dict):
+                        continue
+                    # Cloud saves always represent the formal public career; dev-only sandbox
+                    # catches must come from real dev-mode landing/restore flows instead.
+                    self._sync_public_career_from_save(_row_get(row, 'user_id'), parsed, db=db, is_dev=False)
+            catch_cnt = int(self.store.val("SELECT COUNT(*) FROM catches WHERE state='landed'", (), 0) or 0)
+            self._last_backfill_sig = (save_cnt, max_upd, catch_cnt)
+            return True
 
     def _prune_victim_cloud_save_fish(self, db, owner_uid, removed_pond_rows, t):
         if not owner_uid or not removed_pond_rows:
@@ -423,8 +504,8 @@ class Api:
             cm_val = round(float(lo_l) + (float(hi_l) - float(lo_l)) * 0.55, 1)
         q_val = _int_max(_row_get(pond_row, 'q'), 80) or 80
         cid = db.execute(
-            '''INSERT INTO catches (user_id,ticket,species,kg,cm,q,spot,mode,at,state,used)
-               VALUES (?,?,?,?,?,?,?,?,?,'landed','dish')''',
+            '''INSERT INTO catches (user_id,ticket,species,kg,cm,q,spot,mode,at,state,used,is_dev)
+               VALUES (?,?,?,?,?,?,?,?,?,'landed','dish',0)''',
             (owner_uid, 'pond_' + secrets.token_hex(14), sp_id, kg_val, cm_val, q_val, 'villa', 'tai', t),
         ).lastrowid
         db.execute('UPDATE pond SET catch_id=? WHERE id=?', (cid, _row_get(pond_row, 'id')))
@@ -601,18 +682,19 @@ class Api:
             count_target = 1
         return count_target, catch
 
-    def _sync_public_career_from_save(self, uid, save_obj, db=None):
+    def _sync_public_career_from_save(self, uid, save_obj, db=None, is_dev=False):
         if not uid or not isinstance(save_obj, dict):
             return {'inserted': 0, 'updated': 0, 'species': 0}
         if db is None:
             with self.store.tx() as tx_db:
-                return self._sync_public_career_from_save(uid, save_obj, db=tx_db)
+                return self._sync_public_career_from_save(uid, save_obj, db=tx_db, is_dev=is_dev)
         dex = save_obj.get('dex')
         if not isinstance(dex, dict) or not dex:
             return {'inserted': 0, 'updated': 0, 'species': 0}
+        catch_dev = 1 if is_dev else 0
         planned = []
         for species, entry in dex.items():
-            if species not in R.CONTENT.species or species in RESET_LEGACY_SPECIES:
+            if species not in R.CONTENT.species:
                 continue
             count_target, catch = self._public_catch_from_dex(species, entry)
             if count_target <= 0 and not catch:
@@ -626,9 +708,9 @@ class Api:
         agg_rows = db.execute(
             """SELECT species, COUNT(*) AS cnt, MAX(kg) AS top_kg
                FROM catches
-               WHERE user_id=? AND state='landed'
+               WHERE user_id=? AND state='landed' AND COALESCE(is_dev, 0)=?
                GROUP BY species""",
-            (uid,),
+            (uid, catch_dev),
         ).fetchall()
         existing_by_sp = {
             str(_row_get(r, 'species') or ''): (
@@ -645,9 +727,9 @@ class Api:
                 if kg > top_kg + 0.0005:
                     top_row = db.execute(
                         """SELECT id FROM catches
-                           WHERE user_id=? AND state='landed' AND species=?
+                           WHERE user_id=? AND state='landed' AND species=? AND COALESCE(is_dev, 0)=?
                            ORDER BY kg DESC, id DESC LIMIT 1""",
-                        (uid, species),
+                        (uid, species, catch_dev),
                     ).fetchone()
                     if top_row:
                         db.execute(
@@ -661,14 +743,14 @@ class Api:
                 continue
             _, cm, kg, q, spot, mode = catch
             for _ in range(count_target - current_count):
-                batch_rows.append((uid, 'sync_' + secrets.token_hex(14), species, kg, cm, q, spot, mode, t))
+                batch_rows.append((uid, 'sync_' + secrets.token_hex(14), species, kg, cm, q, spot, mode, t, catch_dev))
                 inserted += 1
         for start_i in range(0, len(batch_rows), 20):
             chunk = batch_rows[start_i:start_i + 20]
-            placeholders = ','.join("(?,?,?,?,?,?,?,?,?,'landed')" for _ in chunk)
+            placeholders = ','.join("(?,?,?,?,?,?,?,?,?,'landed',?)" for _ in chunk)
             flat_args = [val for tup in chunk for val in tup]
             db.execute(
-                f'INSERT INTO catches (user_id,ticket,species,kg,cm,q,spot,mode,at,state) VALUES {placeholders}',
+                f'INSERT INTO catches (user_id,ticket,species,kg,cm,q,spot,mode,at,state,is_dev) VALUES {placeholders}',
                 tuple(flat_args),
             )
         return {'inserted': inserted, 'updated': updated, 'species': len(planned)}
@@ -710,6 +792,9 @@ class Api:
         merged_dex = _merge_dex(base_a.get('dex'), base_b.get('dex'))
         if merged_dex is not None:
             merged['dex'] = merged_dex
+        merged_ent = _merge_billing_entitlements(base_a.get('entitlements'), base_b.get('entitlements'), merged.get('entitlements'))
+        if merged_ent is not None:
+            merged['entitlements'] = merged_ent
 
         new_rev = max(a_rev, b_rev, 0) + 1
         saved_at = round(now(), 3)
@@ -717,6 +802,298 @@ class Api:
         merged['savedAt'] = saved_at
         merged['cloudUid'] = uid
         return merged, new_rev, saved_at
+
+    def _provider_mode(self, provider):
+        cur = resolve_billing_mode()
+        if cur.get('provider') == provider or cur.get('mode') == provider:
+            return cur
+        if provider == 'stripe':
+            webhook_secret = (os.environ.get('STRIPE_WEBHOOK_SECRET') or '').strip()
+            if not webhook_secret:
+                return cur
+            return {
+                'mode': 'stripe',
+                'provider': 'stripe',
+                'live': True,
+                'secret_key': (os.environ.get('STRIPE_SECRET_KEY') or '').strip(),
+                'webhook_secret': webhook_secret,
+                'price_ids': {sku: (os.environ.get(f'STRIPE_PRICE_{sku.upper()}') or '').strip() for sku in BILLING_SKUS},
+            }
+        if provider == 'paddle':
+            webhook_secret = (os.environ.get('PADDLE_WEBHOOK_SECRET') or '').strip()
+            if not webhook_secret:
+                return cur
+            return {
+                'mode': 'paddle',
+                'provider': 'paddle',
+                'live': True,
+                'api_key': (os.environ.get('PADDLE_API_KEY') or '').strip(),
+                'checkout_url': (os.environ.get('PADDLE_CHECKOUT_URL') or '').strip(),
+                'webhook_secret': webhook_secret,
+                'price_ids': {sku: (os.environ.get(f'PADDLE_PRICE_{sku.upper()}') or '').strip() for sku in BILLING_SKUS},
+            }
+        return cur
+
+    def _load_billing_save(self, db, uid):
+        row = db.execute('SELECT data, updated, rev, saved_at FROM saves WHERE user_id=?', (uid,)).fetchone()
+        if row and _row_get(row, 'data'):
+            try:
+                save_obj = json.loads(_row_get(row, 'data') or '')
+            except (TypeError, ValueError):
+                save_obj = {}
+        else:
+            save_obj = {}
+        if not isinstance(save_obj, dict):
+            save_obj = {}
+        save_obj = _clone_jsonish(save_obj, {})
+        save_obj.setdefault('coins', CLOUD_BASELINE_COINS)
+        save_obj.setdefault('chum', CLOUD_BASELINE_CHUM)
+        save_obj['entitlements'] = ensure_entitlements(save_obj.get('entitlements'))
+        return save_obj, row
+
+    def _persist_billing_save(self, db, uid, save_obj, row, t=None):
+        t = round(float(now() if t is None else t), 3)
+        cur_rev = int(_row_get(row, 'rev', 0) or 0) if row else 0
+        new_rev = cur_rev + 1
+        save_obj = _clone_jsonish(save_obj, {})
+        save_obj['saveRev'] = new_rev
+        save_obj['savedAt'] = t
+        save_obj['cloudUid'] = uid
+        raw = dumps(save_obj)
+        if row:
+            db.execute(
+                'UPDATE saves SET data=?, updated=?, rev=?, saved_at=? WHERE user_id=?',
+                (raw, t, new_rev, t, uid),
+            )
+        else:
+            db.execute(
+                'INSERT INTO saves (user_id, data, updated, rev, saved_at) VALUES (?, ?, ?, ?, ?)',
+                (uid, raw, t, new_rev, t),
+            )
+        return save_obj, {'rev': new_rev, 'saved_at': t, 'updated': t}
+
+    def _profile_patch_from_save(self, save_obj):
+        obj = save_obj if isinstance(save_obj, dict) else {}
+        return {
+            'coins': int(obj.get('coins') or 0),
+            'chum': int(obj.get('chum') or 0),
+            'saveRev': int(obj.get('saveRev') or 0),
+            'savedAt': float(obj.get('savedAt') or 0),
+            'entitlements': ensure_entitlements(obj.get('entitlements')),
+        }
+
+    def _order_out(self, row):
+        if not row:
+            return None
+        return {
+            'orderId': _row_get(row, 'order_id'),
+            'userId': int(_row_get(row, 'user_id', 0) or 0),
+            'provider': _row_get(row, 'provider'),
+            'checkoutId': _row_get(row, 'provider_checkout_id'),
+            'paymentId': _row_get(row, 'provider_payment_id'),
+            'sku': _row_get(row, 'sku'),
+            'skuType': _row_get(row, 'sku_type'),
+            'clientChannel': _row_get(row, 'client_channel'),
+            'currency': _row_get(row, 'currency'),
+            'amountMinor': int(_row_get(row, 'amount_minor', 0) or 0),
+            'status': _row_get(row, 'status'),
+            'idempotencyKey': _row_get(row, 'idempotency_key'),
+            'countryCode': _row_get(row, 'country_code'),
+            'createdAt': float(_row_get(row, 'created_at', 0) or 0),
+            'paidAt': float(_row_get(row, 'paid_at', 0) or 0) if _row_get(row, 'paid_at') is not None else None,
+            'fulfilledAt': float(_row_get(row, 'fulfilled_at', 0) or 0) if _row_get(row, 'fulfilled_at') is not None else None,
+            'failReason': _row_get(row, 'fail_reason'),
+        }
+
+    def _billing_snapshot(self, uid, db=None, save_obj=None):
+        if not uid:
+            return ensure_entitlements(None)
+        if db is None:
+            with self.store.tx() as tx_db:
+                return self._billing_snapshot(uid, db=tx_db, save_obj=save_obj)
+        if save_obj is None:
+            save_obj, _ = self._load_billing_save(db, uid)
+        ent = ensure_entitlements((save_obj or {}).get('entitlements'))
+        rows = db.execute(
+            '''SELECT grant_key, grant_type, ends_at, grant_payload, granted_at
+               FROM user_entitlements
+               WHERE user_id=? AND revoked_at IS NULL
+               ORDER BY granted_at ASC, id ASC''',
+            (uid,),
+        ).fetchall()
+        for row in rows:
+            grant_key = str(_row_get(row, 'grant_key') or '')
+            payload_text = _row_get(row, 'grant_payload') or '{}'
+            try:
+                payload = json.loads(payload_text) if isinstance(payload_text, str) else {}
+            except ValueError:
+                payload = {}
+            if grant_key == 'starter_pack_v1':
+                ent['starterPack'] = True
+            elif grant_key == 'monthly_pass_30d':
+                ent['monthlyPassUntil'] = max(ent['monthlyPassUntil'], int(float(_row_get(row, 'ends_at', 0) or 0)))
+            elif grant_key == 'season_pass_s1':
+                ent['seasonPassS1'] = True
+            cosmetics = payload.get('cosmetics') if isinstance(payload, dict) else None
+            if isinstance(cosmetics, dict):
+                for key, enabled in cosmetics.items():
+                    if enabled:
+                        ent['cosmetics'][str(key)] = True
+        if ent['monthlyPassUntil'] > int(now()):
+            ent['capacityBonus'] = MONTHLY_PASS_CAPACITY_BONUS
+        else:
+            ent['capacityBonus'] = 0
+        iaa = ent.get('iaa') if isinstance(ent.get('iaa'), dict) else {}
+        if iaa.get('day') and iaa.get('day') != utc_day():
+            iaa['day'] = utc_day()
+            iaa['claims'] = {slot: 0 for slot in IAA_SLOTS}
+        ent['iaa'] = iaa
+        return ent
+
+    def _billing_capacity_bonus(self, uid, db=None):
+        if not uid:
+            return 0
+        try:
+            snap = self._billing_snapshot(uid, db=db)
+            return MONTHLY_PASS_CAPACITY_BONUS if int(snap.get('monthlyPassUntil') or 0) > int(now()) else 0
+        except Exception:
+            return 0
+
+    def _catalog_response(self, uid=None, db=None, save_obj=None):
+        mode = resolve_billing_mode()
+        ent = self._billing_snapshot(uid, db=db, save_obj=save_obj) if uid else ensure_entitlements(None)
+        today = utc_day()
+        iaa = ent.get('iaa') if isinstance(ent.get('iaa'), dict) else {}
+        if iaa.get('day') != today:
+            claims = {slot: 0 for slot in IAA_SLOTS}
+        else:
+            claims = {slot: int((iaa.get('claims') or {}).get(slot) or 0) for slot in IAA_SLOTS}
+        monthly_active = int(ent.get('monthlyPassUntil') or 0) > int(now())
+        claimed_today = str(ent.get('lastDailyPassClaim') or '') == today
+        return {
+            'ok': True,
+            'mode': mode.get('mode'),
+            'provider': mode.get('provider'),
+            'live': bool(mode.get('live')),
+            'requestedMode': mode.get('requested_mode', mode.get('mode')),
+            'badgeZh': mode.get('badge_zh'),
+            'badgeEn': mode.get('badge_en'),
+            'signedIn': bool(uid),
+            'catalog': public_catalog(mode, ent),
+            'entitlements': ent,
+            'dailyClaim': {
+                'active': monthly_active,
+                'claimedToday': claimed_today,
+                'claimDay': str(ent.get('lastDailyPassClaim') or ''),
+                'reward': {'coins': MONTHLY_PASS_DAILY_COINS, 'chum': MONTHLY_PASS_DAILY_CHUM},
+            },
+            'iaa': {
+                'today': today,
+                'claims': claims,
+                'limits': {slot: int(spec['limit_per_day']) for slot, spec in IAA_SLOTS.items()},
+            },
+        }
+
+    def _starter_pack_owned(self, uid, db=None, save_obj=None):
+        snap = self._billing_snapshot(uid, db=db, save_obj=save_obj)
+        if snap.get('starterPack'):
+            return True
+        row = db.execute(
+            "SELECT order_id FROM billing_orders WHERE user_id=? AND sku='starter_pack_v1' AND status IN ('paid','fulfilled') ORDER BY created_at DESC LIMIT 1",
+            (uid,),
+        ).fetchone()
+        return bool(row)
+
+    def _record_entitlement(self, db, uid, order_id, grant_key, grant_type, starts_at, ends_at=None, quantity=1, stack_mode='replace', payload=None):
+        db.execute(
+            '''INSERT INTO user_entitlements
+               (user_id, order_id, grant_key, grant_type, quantity, stack_mode, starts_at, ends_at, grant_payload, granted_at, revoked_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)''',
+            (
+                uid, str(order_id), str(grant_key), str(grant_type), int(quantity), str(stack_mode),
+                round(float(starts_at), 3),
+                round(float(ends_at), 3) if ends_at is not None else None,
+                dumps(payload if isinstance(payload, dict) else {}),
+                round(float(starts_at), 3),
+            ),
+        )
+
+    def _apply_entitlement_rewards(self, save_obj, ent, rewards):
+        out = {'coins': 0, 'chum': 0}
+        spec = rewards if isinstance(rewards, dict) else {}
+        coins = int(spec.get('coins') or 0)
+        chum = int(spec.get('chum') or 0)
+        if coins:
+            save_obj['coins'] = int(save_obj.get('coins') or 0) + coins
+            out['coins'] = coins
+        if chum:
+            save_obj['chum'] = int(save_obj.get('chum') or 0) + chum
+            out['chum'] = chum
+        if spec.get('starterPack'):
+            ent['starterPack'] = True
+        if spec.get('seasonPassS1'):
+            ent['seasonPassS1'] = True
+        if isinstance(spec.get('cosmetics'), dict):
+            for key, enabled in spec['cosmetics'].items():
+                if enabled:
+                    ent['cosmetics'][str(key)] = True
+        return out
+
+    def _fulfill_order(self, db, order_row):
+        if not order_row:
+            raise Bad(404, 'order', 'No such order.')
+        if str(_row_get(order_row, 'status') or '') == 'fulfilled':
+            save_obj, _ = self._load_billing_save(db, int(_row_get(order_row, 'user_id', 0) or 0))
+            return {
+                'alreadyFulfilled': True,
+                'orderId': _row_get(order_row, 'order_id'),
+                'profile': self._profile_patch_from_save(save_obj),
+                'entitlements': self._billing_snapshot(int(_row_get(order_row, 'user_id', 0) or 0), db=db, save_obj=save_obj),
+            }
+        uid = int(_row_get(order_row, 'user_id', 0) or 0)
+        sku = str(_row_get(order_row, 'sku') or '')
+        if sku not in BILLING_SKUS:
+            raise Bad(400, 'sku', 'Unknown SKU.')
+        t = round(now(), 3)
+        save_obj, save_row = self._load_billing_save(db, uid)
+        ent = self._billing_snapshot(uid, db=db, save_obj=save_obj)
+        if sku == 'starter_pack_v1' and ent.get('starterPack'):
+            db.execute(
+                "UPDATE billing_orders SET status='failed', fail_reason=? WHERE order_id=? AND status<>'fulfilled'",
+                ('starter_pack_already_owned', _row_get(order_row, 'order_id')),
+            )
+            raise Bad(409, 'owned', 'Starter Pack is limited to one per account.')
+        rewards = BILLING_SKUS[sku]['benefits']
+        grant_summary = self._apply_entitlement_rewards(save_obj, ent, rewards)
+        if sku == 'starter_pack_v1':
+            self._record_entitlement(db, uid, _row_get(order_row, 'order_id'), sku, 'bundle', t, payload=rewards)
+        elif sku == 'monthly_pass_30d':
+            base_until = max(int(ent.get('monthlyPassUntil') or 0), int(t))
+            ent['monthlyPassUntil'] = base_until + 30 * 86400
+            self._record_entitlement(
+                db, uid, _row_get(order_row, 'order_id'), sku, 'pass', t,
+                ends_at=ent['monthlyPassUntil'], stack_mode='stack',
+                payload={'capacityBonus': MONTHLY_PASS_CAPACITY_BONUS, 'dailyClaim': {'coins': MONTHLY_PASS_DAILY_COINS, 'chum': MONTHLY_PASS_DAILY_CHUM}},
+            )
+        elif sku == 'season_pass_s1':
+            self._record_entitlement(db, uid, _row_get(order_row, 'order_id'), sku, 'season', t, payload=rewards)
+        else:
+            self._record_entitlement(db, uid, _row_get(order_row, 'order_id'), sku, 'cosmetic', t, payload=rewards)
+        ent['capacityBonus'] = MONTHLY_PASS_CAPACITY_BONUS if int(ent.get('monthlyPassUntil') or 0) > int(t) else 0
+        save_obj['entitlements'] = ensure_entitlements(ent)
+        save_obj, save_row = self._persist_billing_save(db, uid, save_obj, save_row, t=t)
+        db.execute(
+            "UPDATE billing_orders SET status='fulfilled', fulfilled_at=? WHERE order_id=?",
+            (t, _row_get(order_row, 'order_id')),
+        )
+        return {
+            'alreadyFulfilled': False,
+            'orderId': _row_get(order_row, 'order_id'),
+            'sku': sku,
+            'grants': grant_summary,
+            'profile': self._profile_patch_from_save(save_obj),
+            'entitlements': self._billing_snapshot(uid, db=db, save_obj=save_obj),
+        }
 
     @staticmethod
     def _parse_dev_flag(val):
@@ -1007,7 +1384,7 @@ class Api:
             uid = db.execute('INSERT INTO users (name,nkey,salt,hash,iters,created) VALUES (?,?,?,?,?,?)',
                              (name, key, salt, digest, PBKDF2_ITERS, now())).lastrowid
         ctx['token'] = self.issue(uid)
-        self._sync_public_career_from_save(uid, self._load_account_save(uid))
+        self._sync_public_career_from_save(uid, self._load_account_save(uid), is_dev=False)
         self.touch_online(uid, force=True, presence=self._presence_payload(body, ctx=ctx))
         return {'user': {'id': uid, 'name': name}}
 
@@ -1054,7 +1431,7 @@ class Api:
                 f'/ Password is incorrect for existing account "{row["name"]}". Please check case and try again.'
             )
         ctx['token'] = self.issue(row['id'])
-        self._sync_public_career_from_save(row['id'], self._load_account_save(row['id']))
+        self._sync_public_career_from_save(row['id'], self._load_account_save(row['id']), is_dev=False)
         self.touch_online(row['id'], force=True, presence=self._presence_payload(body, ctx=ctx))
         return {'user': {'id': row['id'], 'name': row['name']}}
 
@@ -1120,7 +1497,7 @@ class Api:
             return None
         return species, round(cm, 1), round(kg, 3), q, spot, mode
 
-    def _populate_restored_account(self, db, uid, key, body, t):
+    def _populate_restored_account(self, db, uid, key, body, t, is_dev=False):
         sv = body.get('save')
         if isinstance(sv, dict) and not sv.get('__dev'):
             sv_copy = dict(sv)
@@ -1138,6 +1515,7 @@ class Api:
                 )
 
         R.CONTENT.reload()
+        restore_dev = 1 if is_dev else 0
         distinct_species = set()
         species_best_kg = {}
         species_counts = {}
@@ -1154,16 +1532,15 @@ class Api:
                 idx = int(idx_val) if isinstance(idx_val, int) and not isinstance(idx_val, bool) else None
                 want_guard = bool(p_item.get('guarded'))
                 cid = None
-                if species not in RESET_LEGACY_SPECIES:
-                    tid = 'rst_' + secrets.token_hex(14)
-                    cid = db.execute(
-                        '''INSERT INTO catches (user_id,ticket,species,kg,cm,q,spot,mode,at,state,used)
-                           VALUES (?,?,?,?,?,?,?,?,?,'landed','pond')''',
-                        (uid, tid, species, kg, cm, q, spot, mode, t),
-                    ).lastrowid
-                    distinct_species.add(species)
-                    species_counts[species] = species_counts.get(species, 0) + 1
-                    species_best_kg[species] = max(species_best_kg.get(species, 0.0), kg)
+                tid = 'rst_' + secrets.token_hex(14)
+                cid = db.execute(
+                    '''INSERT INTO catches (user_id,ticket,species,kg,cm,q,spot,mode,at,state,used,is_dev)
+                       VALUES (?,?,?,?,?,?,?,?,?,'landed','pond',?)''',
+                    (uid, tid, species, kg, cm, q, spot, mode, t, restore_dev),
+                ).lastrowid
+                distinct_species.add(species)
+                species_counts[species] = species_counts.get(species, 0) + 1
+                species_best_kg[species] = max(species_best_kg.get(species, 0.0), kg)
                 fid = db.execute(
                     '''INSERT INTO pond (owner_id,catcher_id,catch_id,species,kg,cm,q,kept,state,guarded,guard_at)
                        VALUES (?,?,?,?,?,?,?,?,'alive',0,0)''',
@@ -1178,7 +1555,7 @@ class Api:
         if isinstance(raw_catches, list):
             for c_item in raw_catches[:80]:
                 vf = self._valid_restore_fish(c_item)
-                if not vf or vf[0] in RESET_LEGACY_SPECIES:
+                if not vf:
                     continue
                 cnt_raw = c_item.get('count', 1)
                 cnt = int(cnt_raw) if isinstance(cnt_raw, (int, float)) and not isinstance(cnt_raw, bool) else 1
@@ -1208,10 +1585,11 @@ class Api:
 
         for start_i in range(0, len(restore_batch), 20):
             chunk = restore_batch[start_i:start_i + 20]
-            placeholders = ','.join("(?,?,?,?,?,?,?,?,?,'landed')" for _ in chunk)
+            placeholders = ','.join("(?,?,?,?,?,?,?,?,?,'landed',?)" for _ in chunk)
             flat_args = [val for tup in chunk for val in tup]
+            flat_args = [v for tup in chunk for v in (*tup, restore_dev)]
             db.execute(
-                f'INSERT INTO catches (user_id,ticket,species,kg,cm,q,spot,mode,at,state) VALUES {placeholders}',
+                f'INSERT INTO catches (user_id,ticket,species,kg,cm,q,spot,mode,at,state,is_dev) VALUES {placeholders}',
                 tuple(flat_args),
             )
 
@@ -1236,6 +1614,7 @@ class Api:
         """Self-healing session renewal & ephemeral cold-start account/save/pond/leaderboard recovery."""
         raw_name = body.get('account') if body.get('account') is not None else body.get('name')
         raw_pw = body.get('password') if body.get('password') is not None else body.get('pin')
+        req_dev = bool(self._extract_is_dev(ctx, body))
         if not isinstance(raw_name, str) or not isinstance(raw_pw, str) or len(raw_name) > 40 or len(raw_pw) > 64:
             raise Bad(400, 'bad', 'Account and password, please.')
         name, why = R.clean_name(raw_name)
@@ -1259,10 +1638,10 @@ class Api:
             if not has_save and not has_catches and not has_pond and (body.get('save') or body.get('pond') or body.get('catches')):
                 t = now()
                 with self.store.tx() as db:
-                    pond_map, _ = self._populate_restored_account(db, uid, key, body, t)
+                    pond_map, _ = self._populate_restored_account(db, uid, key, body, t, is_dev=req_dev)
                 restored_empty = True
             ctx['token'] = self.issue(uid)
-            self.touch_online(uid, force=True, presence=self._presence_payload(body, ctx=ctx))
+            self.touch_online(uid, force=True, presence=self._presence_payload(body, ctx=ctx), is_dev=req_dev)
             return {
                 'user': {'id': uid, 'name': row['name']},
                 'restored': restored_empty,
@@ -1295,9 +1674,9 @@ class Api:
                     'INSERT INTO users (name,nkey,salt,hash,iters,created) VALUES (?,?,?,?,?,?)',
                     (name, key, salt, digest, PBKDF2_ITERS, t),
                 ).lastrowid
-                pond_map, restored_species = self._populate_restored_account(db, uid, key, body, t)
+                pond_map, restored_species = self._populate_restored_account(db, uid, key, body, t, is_dev=req_dev)
         ctx['token'] = self.issue(uid)
-        self.touch_online(uid, force=True, presence=self._presence_payload(body, ctx=ctx))
+        self.touch_online(uid, force=True, presence=self._presence_payload(body, ctx=ctx), is_dev=req_dev)
         return {
             'user': {'id': uid, 'name': name},
             'restored': not renewed_existing,
@@ -1318,9 +1697,10 @@ class Api:
         return {'landed': int(r.get('landed') or 0), 'lost': int(r.get('lost') or 0),
                 'best': round(r.get('best') or 0, 2), 'species': int(r.get('kinds') or 0)}
 
-    def slots(self, uid, kinds=None):
+    def slots(self, uid, kinds=None, db=None):
         sp_cnt = self.counts(uid)['species'] if kinds is None else int(kinds or 0)
-        return int(min(B['protect_max'], B['protect_base'] + sp_cnt // B['protect_per_species']))
+        bonus = self._billing_capacity_bonus(uid, db=db)
+        return int(min(B['protect_max'], B['protect_base'] + sp_cnt // B['protect_per_species']) + bonus)
 
     def kinship(self, a, b):
         return float(self.store.val('SELECT points FROM kin WHERE a=? AND b=?', (min(a, b), max(a, b)), 0.0))
@@ -1465,7 +1845,7 @@ class Api:
                         (uid, raw, t, new_rev, saved_at),
                     ).rowcount
                 if done == 1:
-                    self._sync_public_career_from_save(uid, merged, db=db)
+                    self._sync_public_career_from_save(uid, merged, db=db, is_dev=False)
                     self.touch_online(uid, presence=self._presence_payload(body, ctx=ctx))
                     return {
                         'ok': True,
@@ -1522,6 +1902,7 @@ class Api:
         uid = ctx['uid']
         tid = body.get('ticket')
         species, cm, kg, q = self._fish_in(body)
+        catch_dev = 1 if self._extract_is_dev(ctx, body) else 0
         if not isinstance(tid, str) or len(tid) != 32:
             raise Bad(400, 'bad', 'No ticket.')
         t = now()
@@ -1565,9 +1946,9 @@ class Api:
                 (uid,)
             ).fetchone()[0] or 0.0)
             db.execute("UPDATE tickets SET state='landed' WHERE id=? AND state='open'", (tid,))
-            cid = db.execute('''INSERT INTO catches (user_id,ticket,species,kg,cm,q,spot,mode,at,state)
-                                VALUES (?,?,?,?,?,?,?,?,?,'landed')''',
-                             (uid, tid, species, tk['kg'], tk['cm'], q, tk['spot'], tk['mode'], t)).lastrowid
+            cid = db.execute('''INSERT INTO catches (user_id,ticket,species,kg,cm,q,spot,mode,at,state,is_dev)
+                                VALUES (?,?,?,?,?,?,?,?,?,'landed',?)''',
+                             (uid, tid, species, tk['kg'], tk['cm'], q, tk['spot'], tk['mode'], t, catch_dev)).lastrowid
         self.touch_online(
             uid,
             force=True,
@@ -1589,6 +1970,7 @@ class Api:
     def lost(self, ctx, body):
         uid = ctx['uid']
         tid = body.get('ticket')
+        catch_dev = 1 if self._extract_is_dev(ctx, body) else 0
         if not isinstance(tid, str) or len(tid) != 32:
             raise Bad(400, 'bad', 'No ticket.')
         if not self.take('lost', uid, B['lost_rate_min'] / 60, B['lost_rate_min']):
@@ -1598,9 +1980,9 @@ class Api:
             if not tk or tk['state'] not in ('open', 'expired'):
                 raise Bad(409, 'used', 'That fish was already settled.')
             db.execute("UPDATE tickets SET state='lost' WHERE id=?", (tid,))
-            db.execute('''INSERT INTO catches (user_id,ticket,species,kg,cm,q,spot,mode,at,state)
-                          VALUES (?,?,?,?,?,?,?,?,?,'lost')''',
-                       (uid, tid, tk['species'], tk['kg'], tk['cm'], tk['q'], tk['spot'], tk['mode'], now()))
+            db.execute('''INSERT INTO catches (user_id,ticket,species,kg,cm,q,spot,mode,at,state,is_dev)
+                          VALUES (?,?,?,?,?,?,?,?,?,'lost',?)''',
+                       (uid, tid, tk['species'], tk['kg'], tk['cm'], tk['q'], tk['spot'], tk['mode'], now(), catch_dev))
         self.touch_online(uid, presence=self._presence_payload(body, fallback_spot=tk['spot'], fallback_mode=tk['mode'], ctx=ctx))
         return {'ok': True}
 
@@ -1830,7 +2212,7 @@ class Api:
                 if r['guard_at'] and now() - r['guard_at'] < B['protect_cooldown_s']:
                     raise Bad(429, 'cool', 'That fish was just moved out of protection. Wait ten minutes.')
                 used = db.execute("SELECT COUNT(*) FROM pond WHERE owner_id=? AND state='alive' AND guarded=1", (uid,)).fetchone()[0]
-                if used >= self.slots(uid):
+                if used >= self.slots(uid, db=db):
                     raise Bad(409, 'slots', 'Every protection slot is in use.')
             db.execute('UPDATE pond SET guarded=?, guard_at=? WHERE id=?', (1 if on else 0, now(), fid))
         return {'fish': fid, 'guarded': on}
@@ -1857,6 +2239,7 @@ class Api:
     def ponds(self, ctx, body):
         """Real registered players directory, online anglers & closest friends first."""
         self._maybe_purge_stale_server_data()
+        self._ensure_all_saves_backfilled()
         uid = ctx.get('uid') or 0
         caller_dev_hdr = self._extract_is_dev(ctx, body)
         if uid:
@@ -1923,11 +2306,13 @@ class Api:
     # ------------------------------------------------------------ boards
 
     def board(self, ctx, body):
+        req_dev = self._extract_is_dev(ctx, body)
         if ctx.get('uid'):
-            self.touch_online(ctx['uid'])
+            self.touch_online(ctx['uid'], is_dev=req_dev)
         kind = body.get('board', 'total')
         scope = body.get('scope', 'all')
         species = body.get('species')
+        board_mode = body.get('boardMode')
         if kind not in ('total', 'biggest', 'species', 'lost') or scope not in ('all', 'week'):
             raise Bad(400, 'bad', 'Unknown board.')
         if species is not None and (kind != 'biggest' or species not in R.CONTENT.species):
@@ -1937,59 +2322,70 @@ class Api:
         if page is None or size is None:
             raise Bad(400, 'bad', 'Bad page.')
         self._maybe_purge_stale_server_data()
-        viewer_is_dev = self._user_is_dev(ctx['uid'], override=self._extract_is_dev(ctx, body)) if ctx.get('uid') else bool(self._extract_is_dev(ctx, body))
-        viewer_dev_flag = 1 if viewer_is_dev else 0
+        self._ensure_all_saves_backfilled()
+        viewer_is_dev = self._user_is_dev(ctx['uid'], override=req_dev) if ctx.get('uid') else bool(req_dev)
+        if board_mode is None:
+            board_mode = 'dev' if viewer_is_dev else 'public'
+        if board_mode not in ('public', 'dev'):
+            raise Bad(400, 'bad', 'Unknown board mode.')
+        board_dev_flag = 1 if board_mode == 'dev' else 0
         page, size = int(page), int(size)
         since = R.week_start() if scope == 'week' else 0
         if kind == 'total':
-            sql = "SELECT user_id, COUNT(*) v, NULL species, NULL cm FROM catches WHERE state='landed' AND at>=? GROUP BY user_id"
-            args = (since,)
+            sql = "SELECT user_id, COUNT(*) v, NULL species, NULL cm FROM catches WHERE state='landed' AND at>=? AND COALESCE(is_dev, 0)=? GROUP BY user_id"
+            args = (since, board_dev_flag)
         elif kind == 'lost':
-            sql = "SELECT user_id, COUNT(*) v, NULL species, NULL cm FROM catches WHERE state='lost' AND at>=? GROUP BY user_id"
-            args = (since,)
+            sql = "SELECT user_id, COUNT(*) v, NULL species, NULL cm FROM catches WHERE state='lost' AND at>=? AND COALESCE(is_dev, 0)=? GROUP BY user_id"
+            args = (since, board_dev_flag)
         elif kind == 'species':
-            sql = "SELECT user_id, COUNT(DISTINCT species) v, NULL species, NULL cm FROM catches WHERE state='landed' AND at>=? GROUP BY user_id"
-            args = (since,)
+            sql = "SELECT user_id, COUNT(DISTINCT species) v, NULL species, NULL cm FROM catches WHERE state='landed' AND at>=? AND COALESCE(is_dev, 0)=? GROUP BY user_id"
+            args = (since, board_dev_flag)
         elif species:
             sql = '''SELECT c.user_id, c.kg v, c.species, c.cm
                      FROM catches c
-                     WHERE c.state='landed' AND c.at>=? AND c.species=?
+                     WHERE c.state='landed' AND c.at>=? AND COALESCE(c.is_dev, 0)=? AND c.species=?
                        AND c.id = (
                            SELECT c2.id FROM catches c2
-                           WHERE c2.user_id=c.user_id AND c2.state='landed' AND c2.at>=? AND c2.species=?
+                           WHERE c2.user_id=c.user_id AND c2.state='landed' AND c2.at>=? AND c2.species=? AND COALESCE(c2.is_dev, 0)=?
                            ORDER BY c2.kg DESC, c2.id DESC LIMIT 1
                        )'''
-            args = (since, species, since, species)
+            args = (since, board_dev_flag, species, since, species, board_dev_flag)
         else:
             sql = '''SELECT c.user_id, c.kg v, c.species, c.cm
                      FROM catches c
-                     WHERE c.state='landed' AND c.at>=?
+                     WHERE c.state='landed' AND c.at>=? AND COALESCE(c.is_dev, 0)=?
                        AND c.id = (
                            SELECT c2.id FROM catches c2
-                           WHERE c2.user_id=c.user_id AND c2.state='landed' AND c2.at>=?
+                           WHERE c2.user_id=c.user_id AND c2.state='landed' AND c2.at>=? AND COALESCE(c2.is_dev, 0)=?
                            ORDER BY c2.kg DESC, c2.id DESC LIMIT 1
                        )'''
-            args = (since, since)
+            args = (since, board_dev_flag, since, board_dev_flag)
         rows = self.store.all(
-            f'''SELECT s.*, u.name
+            f'''SELECT s.*, u.name,
+                       COALESCE((SELECT seen_at FROM presence pr WHERE pr.user_id=u.id), 0) AS last_seen_at,
+                       (SELECT spot FROM presence pr2 WHERE pr2.user_id=u.id) AS last_spot
                 FROM ({sql}) s
                 JOIN users u ON u.id=s.user_id
-                WHERE COALESCE(u.is_dev, 0)=?
                 ORDER BY s.v DESC, u.id''',
-            (*args, viewer_dev_flag),
+            args,
         )
         ranked, prev, rank = [], None, 0
+        t_now = now()
         for i, r in enumerate(rows):
             if r['v'] != prev:
                 rank, prev = i + 1, r['v']
+            last_seen_at = round(float(r.get('last_seen_at') or 0), 3)
             ranked.append({'rank': rank, 'user': r['user_id'], 'name': r['name'],
                            'value': round(r['v'], 2) if isinstance(r['v'], float) else r['v'],
-                           'species': r['species'], 'cm': r['cm']})
+                           'species': r['species'], 'cm': r['cm'],
+                           'online': bool(last_seen_at > 0 and (t_now - last_seen_at) <= ONLINE_WINDOW_S),
+                           'lastSeenAt': last_seen_at, 'spot': r.get('last_spot')})
         me = None
         if ctx.get('uid'):
             me = next((r for r in ranked if r['user'] == ctx['uid']), None)
         return {'board': kind, 'scope': scope, 'species': species, 'page': page, 'size': size,
                 'count': len(ranked), 'rows': ranked[page * size:(page + 1) * size], 'me': me,
+                'boardMode': board_mode,
                 'weekStart': R.week_start()}
 
     # ------------------------------------------------------------ raids
@@ -2194,8 +2590,8 @@ class Api:
                 cm_val = round(float(lo_l) + (float(hi_l) - float(lo_l)) * 0.55, 1)
                 kg_val = round(R.weight_kg(sp_def, cm_val), 2) if sp_def.get('a') else 0.72
                 cid = db.execute(
-                    '''INSERT INTO catches (user_id,ticket,species,kg,cm,q,spot,mode,at,state,used)
-                       VALUES (?,?,?,?,?,?,'reservoir','tai',?,'hospitality','dish')''',
+                    '''INSERT INTO catches (user_id,ticket,species,kg,cm,q,spot,mode,at,state,used,is_dev)
+                       VALUES (?,?,?,?,?,?,'reservoir','tai',?,'hospitality','dish',0)''',
                     (uid, 'hosp_' + secrets.token_hex(14), sp_id, kg_val, cm_val, 80, t),
                 ).lastrowid
             did = db.execute('INSERT INTO dishes (host_id,catch_id,kitchen,stars,species,kg,at) VALUES (?,?,?,?,?,?,?)',
@@ -2274,3 +2670,333 @@ class Api:
         with self.store.tx() as db:
             db.execute('UPDATE notices SET seen=1 WHERE user_id=? AND id<=?', (ctx['uid'], last))
         return {'ok': True}
+
+    # ------------------------------------------------------------ billing / entitlements
+
+    def billing_catalog(self, ctx, body):
+        uid = ctx.get('uid')
+        if uid:
+            self.touch_online(uid, presence=self._presence_payload(body, ctx=ctx))
+        with self.store.tx() as db:
+            save_obj = None
+            if uid:
+                save_obj, _ = self._load_billing_save(db, uid)
+            return self._catalog_response(uid=uid, db=db, save_obj=save_obj)
+
+    def order_create(self, ctx, body):
+        uid = ctx['uid']
+        self.touch_online(uid, presence=self._presence_payload(body, ctx=ctx))
+        sku = _word(body.get('sku'), 64)
+        if sku not in BILLING_SKUS:
+            raise Bad(400, 'sku', 'Unknown SKU.')
+        mode = resolve_billing_mode()
+        if mode.get('mode') == 'disabled':
+            raise Bad(403, 'disabled', 'Billing is disabled.')
+        idem = body.get('idempotency_key')
+        if not isinstance(idem, str) or len(idem.strip()) < 8:
+            idem = 'idem_' + secrets.token_hex(12)
+        idem = idem.strip()[:96]
+        client_channel = _word(body.get('client_channel') or 'web', 24) or 'web'
+        country_code = _word(body.get('country_code') or '', 8) or ''
+        with self.store.tx() as db:
+            existing = db.execute('SELECT * FROM billing_orders WHERE idempotency_key=?', (idem,)).fetchone()
+            if existing:
+                if int(_row_get(existing, 'user_id', 0) or 0) != uid:
+                    raise Bad(409, 'busy', 'That idempotency key belongs to another player.')
+                save_obj, _ = self._load_billing_save(db, uid)
+                return {
+                    'ok': True,
+                    'mode': mode.get('mode'),
+                    'order': self._order_out(existing),
+                    'profile': self._profile_patch_from_save(save_obj),
+                    'entitlements': self._billing_snapshot(uid, db=db, save_obj=save_obj),
+                }
+            save_obj, _ = self._load_billing_save(db, uid)
+            if sku == 'starter_pack_v1' and self._starter_pack_owned(uid, db=db, save_obj=save_obj):
+                raise Bad(409, 'owned', 'Starter Pack is limited to one per account.')
+            order_id = 'ord_' + secrets.token_hex(12)
+            order = build_order_row(order_id, uid, sku, idem, mode, client_channel=client_channel, country_code=country_code)
+            db.execute(
+                '''INSERT INTO billing_orders
+                   (order_id, user_id, provider, provider_checkout_id, provider_payment_id, sku, sku_type, client_channel,
+                    currency, amount_minor, status, entitlement_payload, idempotency_key, country_code, created_at,
+                    paid_at, fulfilled_at, refund_amount_minor, fail_reason)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+                (
+                    order['order_id'], order['user_id'], order['provider'], order['provider_checkout_id'], order['provider_payment_id'],
+                    order['sku'], order['sku_type'], order['client_channel'], order['currency'], order['amount_minor'], order['status'],
+                    order['entitlement_payload'], order['idempotency_key'], order['country_code'], order['created_at'],
+                    order['paid_at'], order['fulfilled_at'], order['refund_amount_minor'], order['fail_reason'],
+                ),
+            )
+        if mode.get('mode') == 'sandbox':
+            return {
+                'ok': True,
+                'mode': 'sandbox',
+                'sandbox': True,
+                'order': self._order_out(order),
+                'checkoutUrl': None,
+                'catalog': self._catalog_response(uid=uid),
+            }
+        try:
+            checkout = create_checkout_session(order, mode)
+            checkout_url = checkout.get('checkout_url')
+            if not checkout_url:
+                raise RuntimeError('missing checkout url')
+        except Exception as exc:
+            with self.store.tx() as db:
+                db.execute(
+                    "UPDATE billing_orders SET status='failed', fail_reason=? WHERE order_id=?",
+                    (_diag_summary(exc), order['order_id']),
+                )
+            raise Bad(502, 'checkout', f'Checkout session failed: {_diag_summary(exc)}')
+        with self.store.tx() as db:
+            db.execute(
+                """UPDATE billing_orders
+                   SET status='checkout_created', provider_checkout_id=?, provider_payment_id=COALESCE(?, provider_payment_id)
+                   WHERE order_id=?""",
+                (checkout.get('checkout_id'), checkout.get('provider_payment_id'), order['order_id']),
+            )
+            saved = db.execute('SELECT * FROM billing_orders WHERE order_id=?', (order['order_id'],)).fetchone()
+            save_obj, _ = self._load_billing_save(db, uid)
+            return {
+                'ok': True,
+                'mode': mode.get('mode'),
+                'sandbox': False,
+                'checkoutUrl': checkout_url,
+                'order': self._order_out(saved),
+                'profile': self._profile_patch_from_save(save_obj),
+                'entitlements': self._billing_snapshot(uid, db=db, save_obj=save_obj),
+            }
+
+    def order_status(self, ctx, body):
+        uid = ctx['uid']
+        self.touch_online(uid, presence=self._presence_payload(body, ctx=ctx))
+        order_id = _word(body.get('order_id'), 64)
+        if not order_id:
+            raise Bad(400, 'bad', 'Which order?')
+        with self.store.tx() as db:
+            row = db.execute('SELECT * FROM billing_orders WHERE order_id=? AND user_id=?', (order_id, uid)).fetchone()
+            if not row:
+                raise Bad(404, 'order', 'No such order.')
+            save_obj, _ = self._load_billing_save(db, uid)
+            return {
+                'ok': True,
+                'mode': resolve_billing_mode().get('mode'),
+                'order': self._order_out(row),
+                'profile': self._profile_patch_from_save(save_obj),
+                'entitlements': self._billing_snapshot(uid, db=db, save_obj=save_obj),
+            }
+
+    def order_complete_sandbox(self, ctx, body):
+        uid = ctx['uid']
+        self.touch_online(uid, presence=self._presence_payload(body, ctx=ctx))
+        if resolve_billing_mode().get('mode') != 'sandbox':
+            raise Bad(403, 'live', 'Sandbox completion is only available in sandbox mode.')
+        order_id = _word(body.get('order_id'), 64)
+        if not order_id:
+            raise Bad(400, 'bad', 'Which order?')
+        with self.store.tx() as db:
+            row = db.execute('SELECT * FROM billing_orders WHERE order_id=? AND user_id=?', (order_id, uid)).fetchone()
+            if not row:
+                raise Bad(404, 'order', 'No such order.')
+            status = str(_row_get(row, 'status') or '')
+            if status not in ('created', 'checkout_created', 'paid', 'fulfilled'):
+                raise Bad(409, 'state', 'That order cannot be completed.')
+            if status != 'fulfilled':
+                t = round(now(), 3)
+                db.execute(
+                    """UPDATE billing_orders
+                       SET provider='sandbox', status='paid', paid_at=COALESCE(paid_at, ?),
+                           provider_payment_id=COALESCE(provider_payment_id, ?)
+                       WHERE order_id=?""",
+                    (t, 'sandbox_' + secrets.token_hex(8), order_id),
+                )
+                row = db.execute('SELECT * FROM billing_orders WHERE order_id=?', (order_id,)).fetchone()
+            fulfilled = self._fulfill_order(db, row)
+            final_row = db.execute('SELECT * FROM billing_orders WHERE order_id=?', (order_id,)).fetchone()
+            return {
+                'ok': True,
+                'mode': 'sandbox',
+                'sandbox': True,
+                'order': self._order_out(final_row),
+                'profile': fulfilled.get('profile'),
+                'entitlements': fulfilled.get('entitlements'),
+                'grants': fulfilled.get('grants') or {'coins': 0, 'chum': 0},
+                'alreadyFulfilled': bool(fulfilled.get('alreadyFulfilled')),
+            }
+
+    def billing_claim_daily(self, ctx, body):
+        uid = ctx['uid']
+        self.touch_online(uid, presence=self._presence_payload(body, ctx=ctx))
+        today = utc_day()
+        with self.store.tx() as db:
+            save_obj, save_row = self._load_billing_save(db, uid)
+            ent = self._billing_snapshot(uid, db=db, save_obj=save_obj)
+            if int(ent.get('monthlyPassUntil') or 0) <= int(now()):
+                raise Bad(403, 'inactive', 'Monthly Pass is not active.')
+            if str(ent.get('lastDailyPassClaim') or '') == today:
+                raise Bad(409, 'claimed', 'Today\'s pass reward was already claimed.')
+            ent['lastDailyPassClaim'] = today
+            save_obj['coins'] = int(save_obj.get('coins') or 0) + MONTHLY_PASS_DAILY_COINS
+            save_obj['chum'] = int(save_obj.get('chum') or 0) + MONTHLY_PASS_DAILY_CHUM
+            save_obj['entitlements'] = ensure_entitlements(ent)
+            save_obj, _ = self._persist_billing_save(db, uid, save_obj, save_row)
+            self._record_entitlement(
+                db, uid, f'daily_pass:{today}', f'monthly_pass_daily_{today}', 'daily_claim', now(),
+                payload={'day': today, 'coins': MONTHLY_PASS_DAILY_COINS, 'chum': MONTHLY_PASS_DAILY_CHUM},
+            )
+            return {
+                'ok': True,
+                'claimDay': today,
+                'reward': {'coins': MONTHLY_PASS_DAILY_COINS, 'chum': MONTHLY_PASS_DAILY_CHUM},
+                'profile': self._profile_patch_from_save(save_obj),
+                'entitlements': self._billing_snapshot(uid, db=db, save_obj=save_obj),
+            }
+
+    def iaa_reward_claim(self, ctx, body):
+        uid = ctx['uid']
+        self.touch_online(uid, presence=self._presence_payload(body, ctx=ctx))
+        slot = _word(body.get('slot'), 32)
+        if slot not in IAA_SLOTS:
+            raise Bad(400, 'slot', 'Unknown IAA reward slot.')
+        spec = IAA_SLOTS[slot]
+        today = utc_day()
+        with self.store.tx() as db:
+            save_obj, save_row = self._load_billing_save(db, uid)
+            ent = self._billing_snapshot(uid, db=db, save_obj=save_obj)
+            iaa = ent.get('iaa') if isinstance(ent.get('iaa'), dict) else {'claims': {}}
+            if iaa.get('day') != today:
+                iaa['day'] = today
+                iaa['claims'] = {name: 0 for name in IAA_SLOTS}
+            claims = iaa.get('claims') if isinstance(iaa.get('claims'), dict) else {name: 0 for name in IAA_SLOTS}
+            used = int(claims.get(slot) or 0)
+            limit = int(spec['limit_per_day'])
+            if used >= limit:
+                raise Bad(409, 'claimed', 'That reward slot is exhausted for today.')
+            claims[slot] = used + 1
+            iaa['claims'] = claims
+            if slot == 'pond_shield_ext':
+                iaa['pondShieldExt'] = int(iaa.get('pondShieldExt') or 0) + int(spec['reward'].get('pondShieldExt') or 0)
+            if slot == 'daily_task_refresh':
+                iaa['dailyTaskRefresh'] = int(iaa.get('dailyTaskRefresh') or 0) + int(spec['reward'].get('dailyTaskRefresh') or 0)
+            ent['iaa'] = iaa
+            reward = {'coins': int(spec['reward'].get('coins') or 0), 'chum': int(spec['reward'].get('chum') or 0)}
+            if reward['coins']:
+                save_obj['coins'] = int(save_obj.get('coins') or 0) + reward['coins']
+            if reward['chum']:
+                save_obj['chum'] = int(save_obj.get('chum') or 0) + reward['chum']
+            save_obj['entitlements'] = ensure_entitlements(ent)
+            save_obj, _ = self._persist_billing_save(db, uid, save_obj, save_row)
+            self._record_entitlement(
+                db, uid, f'iaa:{slot}:{today}:{claims[slot]}', f'iaa_{slot}_{today}_{claims[slot]}', 'iaa', now(),
+                payload={'day': today, 'slot': slot, 'reward': spec['reward']},
+            )
+            return {
+                'ok': True,
+                'slot': slot,
+                'usedToday': claims[slot],
+                'limitPerDay': limit,
+                'reward': spec['reward'],
+                'profile': self._profile_patch_from_save(save_obj),
+                'entitlements': self._billing_snapshot(uid, db=db, save_obj=save_obj),
+            }
+
+    def billing_webhook(self, ctx, body):
+        headers = ctx.get('headers') or {}
+        raw_body = ctx.get('raw_body') or b''
+        provider = detect_provider(headers)
+        if provider not in ('stripe', 'paddle'):
+            raise Bad(400, 'provider', 'Unknown billing provider.')
+        mode = self._provider_mode(provider)
+        ok_sig, sig_err = verify_webhook(provider, headers, raw_body, mode)
+        event = extract_event(provider, body if isinstance(body, dict) else {})
+        event_id = str(event.get('event_id') or '') or f'{provider}_{hashlib.sha256(raw_body).hexdigest()[:24]}'
+        if not ok_sig:
+            with self.store.tx() as db:
+                try:
+                    db.execute(
+                        '''INSERT INTO webhook_events
+                           (provider, provider_event_id, event_type, order_id, signature_ok, payload_text, received_at, processed_at, process_status, process_error)
+                           VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?)''',
+                        (
+                            provider, event_id, str(event.get('event_type') or ''), str(event.get('order_id') or ''),
+                            raw_body.decode('utf-8', errors='replace'), round(now(), 3), round(now(), 3), 'rejected', str(sig_err or 'bad_signature'),
+                        ),
+                    )
+                except Exception:
+                    pass
+            raise Bad(403, 'sig', 'Webhook signature verification failed.')
+        if not verify_checkout_metadata(event.get('metadata') or {}, mode):
+            raise Bad(422, 'meta', 'Webhook metadata signature was not valid.')
+        with self.store.tx() as db:
+            existing = db.execute(
+                'SELECT * FROM webhook_events WHERE provider=? AND provider_event_id=?',
+                (provider, event_id),
+            ).fetchone()
+            if existing:
+                return {
+                    'ok': True,
+                    'provider': provider,
+                    'eventId': event_id,
+                    'duplicate': True,
+                    'processed': False,
+                }
+            db.execute(
+                '''INSERT INTO webhook_events
+                   (provider, provider_event_id, event_type, order_id, signature_ok, payload_text, received_at, process_status)
+                   VALUES (?, ?, ?, ?, 1, ?, ?, 'received')''',
+                (
+                    provider, event_id, str(event.get('event_type') or ''), str(event.get('order_id') or ''),
+                    raw_body.decode('utf-8', errors='replace'), round(now(), 3),
+                ),
+            )
+            order_id = _word(event.get('order_id'), 64)
+            if not order_id:
+                db.execute(
+                    "UPDATE webhook_events SET processed_at=?, process_status='ignored', process_error=? WHERE provider=? AND provider_event_id=?",
+                    (round(now(), 3), 'missing_order_id', provider, event_id),
+                )
+                return {'ok': True, 'provider': provider, 'eventId': event_id, 'processed': False, 'ignored': True}
+            row = db.execute('SELECT * FROM billing_orders WHERE order_id=?', (order_id,)).fetchone()
+            if not row:
+                db.execute(
+                    "UPDATE webhook_events SET processed_at=?, process_status='missing_order', process_error=? WHERE provider=? AND provider_event_id=?",
+                    (round(now(), 3), 'missing_order', provider, event_id),
+                )
+                return {'ok': True, 'provider': provider, 'eventId': event_id, 'processed': False, 'missingOrder': True}
+            if not event.get('paid'):
+                db.execute(
+                    "UPDATE webhook_events SET processed_at=?, process_status='ignored' WHERE provider=? AND provider_event_id=?",
+                    (round(now(), 3), provider, event_id),
+                )
+                return {'ok': True, 'provider': provider, 'eventId': event_id, 'processed': False, 'ignored': True}
+            paid_at = round(now(), 3)
+            db.execute(
+                """UPDATE billing_orders
+                   SET provider=?, provider_checkout_id=COALESCE(?, provider_checkout_id),
+                       provider_payment_id=COALESCE(?, provider_payment_id),
+                       status=CASE WHEN status='fulfilled' THEN status ELSE 'paid' END,
+                       paid_at=COALESCE(paid_at, ?)
+                   WHERE order_id=?""",
+                (provider, event.get('provider_checkout_id'), event.get('provider_payment_id'), paid_at, order_id),
+            )
+            row = db.execute('SELECT * FROM billing_orders WHERE order_id=?', (order_id,)).fetchone()
+            fulfilled = self._fulfill_order(db, row)
+            final_row = db.execute('SELECT * FROM billing_orders WHERE order_id=?', (order_id,)).fetchone()
+            db.execute(
+                "UPDATE webhook_events SET processed_at=?, process_status='fulfilled' WHERE provider=? AND provider_event_id=?",
+                (round(now(), 3), provider, event_id),
+            )
+            return {
+                'ok': True,
+                'provider': provider,
+                'eventId': event_id,
+                'duplicate': False,
+                'processed': True,
+                'order': self._order_out(final_row),
+                'profile': fulfilled.get('profile'),
+                'entitlements': fulfilled.get('entitlements'),
+                'grants': fulfilled.get('grants') or {'coins': 0, 'chum': 0},
+                'alreadyFulfilled': bool(fulfilled.get('alreadyFulfilled')),
+            }

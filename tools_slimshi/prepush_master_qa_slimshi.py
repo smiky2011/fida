@@ -53,7 +53,7 @@ VIEWPORTS = (
     (768, 1024), (1024, 600), (1280, 600), (1366, 768), (1440, 900),
 )
 RESP_STATES = ('title', 'spots', 'hud-ready', 'hud-fighting', 'ctrlmode', 'wealthhub', 'dex', 'armory', 'aquarium', 'cookui')
-RESP_CONTROL_SCHEMES = ('auto', 'kbmouse', 'keyboard', 'mouse', 'touch')
+RESP_CONTROL_SCHEMES = ('auto', 'kbmouse', 'keyboard', 'mouse', 'touch', 'gamepad')
 REVEAL_FISH = ('topmouth', 'mandarin', 'bluefin')
 COOK_FISH = ('hairtail', 'seabream', 'bream', 'grouper')
 LANDING_CASES = (
@@ -325,13 +325,15 @@ AUDIT_JS = r"""
     }
     return null;
   };
-  const topModal = [...document.querySelectorAll('#ui .modal, #cookui.pick, #cookui.cooking, #cookui.done')].filter((el) => vis(el)).pop();
+  const liveModal = [...document.querySelectorAll('#ui .modal')].pop();
+  const cookLayer = [...document.querySelectorAll('#cookui.pick, #cookui.cooking, #cookui.done')].filter((el) => vis(el)).pop();
+  const topModal = liveModal || cookLayer;
   const cookOn = (() => { const c = document.getElementById('cookui'); return !!(c && vis(c) && !c.classList.contains('hidden')); })();
   const aqOn = (() => { const a = document.getElementById('aquarium'); return !!(a && vis(a)); })();
   const reachable = (el) => {
+    if (topModal) return topModal.contains(el) || !!el.closest('#photo, #cookui');
     if (cookOn) return !!el.closest('#cookui, #photo');
     if (aqOn) return !!el.closest('#aquarium, .fida-pet-ward, .modal');
-    if (topModal) return topModal.contains(el) || !!el.closest('#photo, #cookui');
     return true;
   };
   const sel = '#ui button, #ui [role="button"], #ui .act, #ui .mbtn, #strike, #fishbar button, #photo button, #cookui button, #cookui [role="button"]';
@@ -1063,13 +1065,18 @@ async def setup_state(page, state, scheme='auto'):
     elif state == 'ctrlmode':
         await page.evaluate("""() => {
             const F = window.__fida;
+            if (F.ui && F.ui.closeModals) F.ui.closeModals();
             if (F.ui && F.ui.openControlModeModal) F.ui.openControlModeModal();
         }""")
     elif state == 'wealthhub':
         await page.evaluate("""() => {
             const F = window.__fida;
+            if (F.ui && F.ui.closeModals) F.ui.closeModals();
             if (F.ui && F.ui.openWealthHub) F.ui.openWealthHub('topup');
         }""")
+    if state in ('ctrlmode', 'wealthhub'):
+        await asyncio.sleep(0.08)
+        return True
     await asyncio.sleep(0.12)
     await page.evaluate("() => { const F = window.__fida; F.step(2); document.getAnimations().forEach((a) => { try { a.finish(); } catch (e) {} }); }")
     return True
@@ -1084,15 +1091,16 @@ async def pillar_responsive(page, errs):
         await asyncio.sleep(0.05)
         for state in RESP_STATES:
             schemes = RESP_CONTROL_SCHEMES if state in ('hud-ready', 'hud-fighting', 'ctrlmode', 'wealthhub') else ('auto',)
-            try:
-                for scheme in schemes:
-                    ready = await setup_state(page, state, scheme)
+            for scheme in schemes:
+                try:
+                    timeout_s = 20.0 if state in ('hud-ready', 'hud-fighting') else 12.0
+                    ready = await asyncio.wait_for(setup_state(page, state, scheme), timeout=timeout_s)
                     if state == 'hud-ready':
                         play_ready = True
                     if state == 'hud-fighting' and not ready:
                         res.warn(f'{w}x{h} {state} [{scheme}]: no fight HUD (forceHook missed) — skipped')
                         continue
-                    audit = await page.evaluate(AUDIT_JS)
+                    audit = await asyncio.wait_for(page.evaluate(AUDIT_JS), timeout=12.0)
                     tag = f'{w}x{h} {state}[{scheme}]'
                     rec = {'vp': f'{w}x{h}', 'state': state, 'scheme': scheme, 'n': audit.get('n'), 'issues': audit.get('issues') or []}
                     matrix.append(rec)
@@ -1103,8 +1111,15 @@ async def pillar_responsive(page, errs):
                             res.fail(f'{tag} … +{len(rec["issues"]) - 6} more')
                     else:
                         res.ok(f'{tag} controls={rec["n"]} clean')
-            except Exception as exc:
-                res.fail(f'{w}x{h} {state}: {exc}')
+                except asyncio.TimeoutError:
+                    res.fail(f'{w}x{h} {state}[{scheme}] timed out')
+                    try:
+                        await page.evaluate("() => window.__qa.clean()")
+                    except Exception:
+                        pass
+                    continue
+                except Exception as exc:
+                    res.fail(f'{w}x{h} {state}[{scheme}]: {exc}')
     res.info['matrix'] = [{'vp': r['vp'], 'state': r['state'], 'scheme': r.get('scheme'), 'n': r['n'], 'nIssues': len(r['issues']), 'issues': r['issues'][:8]} for r in matrix]
     if not play_ready:
         res.warn('hud-ready never reached play across viewports')

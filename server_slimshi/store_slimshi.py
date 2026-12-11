@@ -28,7 +28,7 @@ CREATE INDEX IF NOT EXISTS tickets_user ON tickets(user_id, created);
 CREATE TABLE IF NOT EXISTS catches (
   id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, ticket TEXT NOT NULL UNIQUE, species TEXT NOT NULL,
   kg REAL NOT NULL, cm REAL NOT NULL, q INTEGER NOT NULL, spot TEXT NOT NULL, mode TEXT NOT NULL,
-  at REAL NOT NULL, state TEXT NOT NULL, used TEXT);
+  at REAL NOT NULL, state TEXT NOT NULL, used TEXT, is_dev INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS catches_user ON catches(user_id, state, at);
 CREATE INDEX IF NOT EXISTS catches_at ON catches(state, at);
 -- the fish living in someone's pond
@@ -72,6 +72,90 @@ CREATE TABLE IF NOT EXISTS presence (
   user_id INTEGER PRIMARY KEY, seen_at REAL NOT NULL,
   spot TEXT, mode TEXT, report_json TEXT, report_at REAL NOT NULL DEFAULT 0,
   is_dev INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS billing_orders (
+  order_id TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  provider TEXT NOT NULL,
+  provider_checkout_id TEXT,
+  provider_payment_id TEXT,
+  sku TEXT NOT NULL,
+  sku_type TEXT NOT NULL,
+  client_channel TEXT NOT NULL,
+  currency TEXT NOT NULL,
+  amount_minor INTEGER NOT NULL,
+  status TEXT NOT NULL,
+  entitlement_payload TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL UNIQUE,
+  country_code TEXT,
+  created_at REAL NOT NULL,
+  paid_at REAL,
+  fulfilled_at REAL,
+  refund_amount_minor INTEGER NOT NULL DEFAULT 0,
+  fail_reason TEXT);
+CREATE INDEX IF NOT EXISTS billing_orders_user_created ON billing_orders(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS billing_orders_provider_payment ON billing_orders(provider, provider_payment_id);
+CREATE TABLE IF NOT EXISTS user_entitlements (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  order_id TEXT NOT NULL,
+  grant_key TEXT NOT NULL,
+  grant_type TEXT NOT NULL,
+  quantity INTEGER NOT NULL DEFAULT 1,
+  stack_mode TEXT NOT NULL DEFAULT 'replace',
+  starts_at REAL NOT NULL,
+  ends_at REAL,
+  grant_payload TEXT NOT NULL DEFAULT '{}',
+  granted_at REAL NOT NULL,
+  revoked_at REAL,
+  UNIQUE (user_id, order_id, grant_key));
+CREATE INDEX IF NOT EXISTS user_entitlements_user_type ON user_entitlements(user_id, grant_type, granted_at DESC);
+CREATE TABLE IF NOT EXISTS webhook_events (
+  id INTEGER PRIMARY KEY,
+  provider TEXT NOT NULL,
+  provider_event_id TEXT NOT NULL,
+  event_type TEXT NOT NULL,
+  order_id TEXT,
+  signature_ok INTEGER NOT NULL,
+  payload_text TEXT NOT NULL,
+  received_at REAL NOT NULL,
+  processed_at REAL,
+  process_status TEXT NOT NULL DEFAULT 'received',
+  process_error TEXT,
+  UNIQUE (provider, provider_event_id));
+CREATE INDEX IF NOT EXISTS webhook_events_order ON webhook_events(order_id, received_at DESC);
+CREATE TABLE IF NOT EXISTS arena_rooms (
+  room_id TEXT PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  host_id INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  spot TEXT NOT NULL,
+  mode TEXT NOT NULL,
+  max_players INTEGER NOT NULL,
+  duration_s INTEGER NOT NULL,
+  win_rule TEXT NOT NULL,
+  state TEXT NOT NULL,
+  created_at REAL NOT NULL,
+  started_at REAL,
+  ends_at REAL,
+  winner_id INTEGER);
+CREATE TABLE IF NOT EXISTS arena_players (
+  room_id TEXT NOT NULL,
+  user_id INTEGER NOT NULL,
+  user_name TEXT NOT NULL,
+  ready INTEGER NOT NULL DEFAULT 0,
+  joined_at REAL NOT NULL,
+  total_kg REAL NOT NULL DEFAULT 0,
+  best_kg REAL NOT NULL DEFAULT 0,
+  best_species TEXT,
+  fish_count INTEGER NOT NULL DEFAULT 0,
+  rod_tier INTEGER NOT NULL DEFAULT 1,
+  bait_tier INTEGER NOT NULL DEFAULT 1,
+  speed_tier INTEGER NOT NULL DEFAULT 1,
+  chum_until REAL NOT NULL DEFAULT 0,
+  last_catch_json TEXT,
+  PRIMARY KEY (room_id, user_id));
+CREATE INDEX IF NOT EXISTS arena_rooms_state_created ON arena_rooms(state, created_at DESC);
+CREATE INDEX IF NOT EXISTS arena_players_user ON arena_players(user_id, joined_at DESC);
 """
 
 
@@ -93,6 +177,13 @@ class Store:
         self.db.execute('PRAGMA journal_mode=WAL')
         self.db.execute('PRAGMA synchronous=NORMAL')
         self.db.executescript(SCHEMA)
+        for col_ddl in (
+            'is_dev INTEGER NOT NULL DEFAULT 0',
+        ):
+            try:
+                self.db.execute(f'ALTER TABLE catches ADD COLUMN {col_ddl}')
+            except sqlite3.OperationalError:
+                pass
         for col_ddl in (
             'spot TEXT',
             'mode TEXT',

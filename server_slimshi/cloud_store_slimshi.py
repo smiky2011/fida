@@ -90,7 +90,8 @@ PG_SCHEMA = [
     """CREATE TABLE IF NOT EXISTS catches (
       id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL, ticket TEXT NOT NULL UNIQUE, species TEXT NOT NULL,
       kg DOUBLE PRECISION NOT NULL, cm DOUBLE PRECISION NOT NULL, q INTEGER NOT NULL, spot TEXT NOT NULL,
-      mode TEXT NOT NULL, at DOUBLE PRECISION NOT NULL, state TEXT NOT NULL, used TEXT)""",
+      mode TEXT NOT NULL, at DOUBLE PRECISION NOT NULL, state TEXT NOT NULL, used TEXT,
+      is_dev INTEGER NOT NULL DEFAULT 0)""",
     "CREATE INDEX IF NOT EXISTS catches_user ON catches(user_id, state, at)",
     "CREATE INDEX IF NOT EXISTS catches_at ON catches(state, at)",
     """CREATE TABLE IF NOT EXISTS pond (
@@ -129,12 +130,53 @@ PG_SCHEMA = [
       user_id BIGINT PRIMARY KEY, seen_at DOUBLE PRECISION NOT NULL,
       spot TEXT, mode TEXT, report_json TEXT, report_at DOUBLE PRECISION NOT NULL DEFAULT 0,
       is_dev INTEGER NOT NULL DEFAULT 0)""",
+    """CREATE TABLE IF NOT EXISTS billing_orders (
+      order_id TEXT PRIMARY KEY, user_id BIGINT NOT NULL, provider TEXT NOT NULL,
+      provider_checkout_id TEXT, provider_payment_id TEXT, sku TEXT NOT NULL, sku_type TEXT NOT NULL,
+      client_channel TEXT NOT NULL, currency TEXT NOT NULL, amount_minor INTEGER NOT NULL,
+      status TEXT NOT NULL, entitlement_payload TEXT NOT NULL, idempotency_key TEXT NOT NULL UNIQUE,
+      country_code TEXT, created_at DOUBLE PRECISION NOT NULL, paid_at DOUBLE PRECISION,
+      fulfilled_at DOUBLE PRECISION, refund_amount_minor INTEGER NOT NULL DEFAULT 0, fail_reason TEXT)""",
+    "CREATE INDEX IF NOT EXISTS billing_orders_user_created ON billing_orders(user_id, created_at DESC)",
+    "CREATE INDEX IF NOT EXISTS billing_orders_provider_payment ON billing_orders(provider, provider_payment_id)",
+    """CREATE TABLE IF NOT EXISTS user_entitlements (
+      id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL, order_id TEXT NOT NULL,
+      grant_key TEXT NOT NULL, grant_type TEXT NOT NULL, quantity INTEGER NOT NULL DEFAULT 1,
+      stack_mode TEXT NOT NULL DEFAULT 'replace', starts_at DOUBLE PRECISION NOT NULL,
+      ends_at DOUBLE PRECISION, grant_payload TEXT NOT NULL DEFAULT '{}',
+      granted_at DOUBLE PRECISION NOT NULL, revoked_at DOUBLE PRECISION,
+      UNIQUE (user_id, order_id, grant_key))""",
+    "CREATE INDEX IF NOT EXISTS user_entitlements_user_type ON user_entitlements(user_id, grant_type, granted_at DESC)",
+    """CREATE TABLE IF NOT EXISTS webhook_events (
+      id BIGSERIAL PRIMARY KEY, provider TEXT NOT NULL, provider_event_id TEXT NOT NULL,
+      event_type TEXT NOT NULL, order_id TEXT, signature_ok INTEGER NOT NULL,
+      payload_text TEXT NOT NULL, received_at DOUBLE PRECISION NOT NULL,
+      processed_at DOUBLE PRECISION, process_status TEXT NOT NULL DEFAULT 'received',
+      process_error TEXT, UNIQUE (provider, provider_event_id))""",
+    "CREATE INDEX IF NOT EXISTS webhook_events_order ON webhook_events(order_id, received_at DESC)",
+    """CREATE TABLE IF NOT EXISTS arena_rooms (
+      room_id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, host_id BIGINT NOT NULL,
+      title TEXT NOT NULL, spot TEXT NOT NULL, mode TEXT NOT NULL, max_players INTEGER NOT NULL,
+      duration_s INTEGER NOT NULL, win_rule TEXT NOT NULL, state TEXT NOT NULL,
+      created_at DOUBLE PRECISION NOT NULL, started_at DOUBLE PRECISION,
+      ends_at DOUBLE PRECISION, winner_id BIGINT)""",
+    """CREATE TABLE IF NOT EXISTS arena_players (
+      room_id TEXT NOT NULL, user_id BIGINT NOT NULL, user_name TEXT NOT NULL,
+      ready INTEGER NOT NULL DEFAULT 0, joined_at DOUBLE PRECISION NOT NULL,
+      total_kg DOUBLE PRECISION NOT NULL DEFAULT 0, best_kg DOUBLE PRECISION NOT NULL DEFAULT 0,
+      best_species TEXT, fish_count INTEGER NOT NULL DEFAULT 0,
+      rod_tier INTEGER NOT NULL DEFAULT 1, bait_tier INTEGER NOT NULL DEFAULT 1,
+      speed_tier INTEGER NOT NULL DEFAULT 1, chum_until DOUBLE PRECISION NOT NULL DEFAULT 0,
+      last_catch_json TEXT, PRIMARY KEY (room_id, user_id))""",
+    "CREATE INDEX IF NOT EXISTS arena_rooms_state_created ON arena_rooms(state, created_at DESC)",
+    "CREATE INDEX IF NOT EXISTS arena_players_user ON arena_players(user_id, joined_at DESC)",
 ]
 
 PG_EVOLUTIONS = [
     "ALTER TABLE saves ADD COLUMN IF NOT EXISTS rev BIGINT NOT NULL DEFAULT 0",
     "ALTER TABLE saves ADD COLUMN IF NOT EXISTS saved_at DOUBLE PRECISION NOT NULL DEFAULT 0",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_dev INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE catches ADD COLUMN IF NOT EXISTS is_dev INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE presence ADD COLUMN IF NOT EXISTS spot TEXT",
     "ALTER TABLE presence ADD COLUMN IF NOT EXISTS mode TEXT",
     "ALTER TABLE presence ADD COLUMN IF NOT EXISTS report_json TEXT",
@@ -147,6 +189,7 @@ SQLITE_EVOLUTIONS = [
     "ALTER TABLE saves ADD COLUMN rev INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE saves ADD COLUMN saved_at REAL NOT NULL DEFAULT 0",
     "ALTER TABLE users ADD COLUMN is_dev INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE catches ADD COLUMN is_dev INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE presence ADD COLUMN spot TEXT",
     "ALTER TABLE presence ADD COLUMN mode TEXT",
     "ALTER TABLE presence ADD COLUMN report_json TEXT",
@@ -154,7 +197,7 @@ SQLITE_EVOLUTIONS = [
     "ALTER TABLE presence ADD COLUMN is_dev INTEGER NOT NULL DEFAULT 0",
 ]
 
-_AUTO_ID_TABLES = {'users', 'catches', 'pond', 'carcasses', 'raids', 'dishes', 'meals', 'notices'}
+_AUTO_ID_TABLES = {'users', 'catches', 'pond', 'carcasses', 'raids', 'dishes', 'meals', 'notices', 'user_entitlements', 'webhook_events'}
 
 
 def _run_best_effort_schema(session, statements):
@@ -281,10 +324,11 @@ _PG_READY_PROBE_SQL = """
 SELECT
   (SELECT COUNT(DISTINCT table_name) FROM information_schema.tables
    WHERE table_schema = current_schema()
-     AND table_name IN ('users','sessions','tickets','catches','pond','carcasses','raids','dishes','kin','meals','notices','saves','presence')) AS tc,
+     AND table_name IN ('users','sessions','tickets','catches','pond','carcasses','raids','dishes','kin','meals','notices','saves','presence','billing_orders','user_entitlements','webhook_events','arena_rooms','arena_players')) AS tc,
   (SELECT COUNT(DISTINCT table_name || '.' || column_name) FROM information_schema.columns
    WHERE table_schema = current_schema()
      AND ((table_name = 'users' AND column_name = 'is_dev')
+       OR (table_name = 'catches' AND column_name = 'is_dev')
        OR (table_name = 'saves' AND column_name IN ('rev', 'saved_at'))
        OR (table_name = 'presence' AND column_name IN ('spot', 'mode', 'report_json', 'report_at', 'is_dev'))
        OR (table_name = 'notices' AND column_name = 'seen'))) AS cc
@@ -401,7 +445,7 @@ class NeonHttpStore:
         tx = _NeonHttpTx(self.endpoint, self.dsn)
         try:
             probe = tx.execute(_PG_READY_PROBE_SQL).fetchone()
-            if probe and int(probe[0] or 0) >= 13 and int(probe[1] or 0) >= 9:
+            if probe and int(probe[0] or 0) >= 18 and int(probe[1] or 0) >= 10:
                 self._inited = True
                 self._evolved = True
                 return
@@ -479,7 +523,7 @@ class PgStore:
                 try:
                     cur.execute(_PG_READY_PROBE_SQL)
                     probe = cur.fetchone()
-                    if probe and int(probe[0] or 0) >= 13 and int(probe[1] or 0) >= 9:
+                    if probe and int(probe[0] or 0) >= 18 and int(probe[1] or 0) >= 10:
                         conn.commit()
                         self._inited = True
                         self._evolved = True

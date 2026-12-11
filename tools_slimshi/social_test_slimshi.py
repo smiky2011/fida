@@ -12,6 +12,8 @@ a replayed dish, a blob for a body, a body that is too large, a cross-site reque
 Exit status 0 means every check passed; the summary says how many ran.
 """
 import concurrent.futures
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -32,9 +34,13 @@ if '--url' in sys.argv:
 HERE = os.path.dirname(os.path.abspath(__file__))
 GAME = os.path.dirname(HERE)                  # this file lives in GAME/tools_slimshi
 API_SERVER = os.path.join(GAME, 'server_slimshi', 'api_slimshi.py')
-SOCIAL_WORK_ROOT = os.path.join(GAME, 'tmp_work_slimshi', 'pond_sell_cook_slimshi')
+SOCIAL_WORK_ROOT = os.path.join(GAME, 'tmp_work_slimshi', 'w3a_arena_slimshi', 'social_test_runtime_slimshi')
 SERVER_DATA_DIR = None
+STRIPE_SECRET_KEY = 'sk_test_fida_slimshi'
+STRIPE_WEBHOOK_SECRET = 'whsec_fida_slimshi'
+PADDLE_WEBHOOK_SECRET = 'paddle_whsec_fida_slimshi'
 sys.path.insert(0, os.path.join(GAME, 'server_slimshi'))
+import billing_slimshi as BILLING
 import rules_slimshi as R          # the same table the server uses, to build honest catches
 
 checks = []
@@ -160,6 +166,40 @@ def save_pull_aquarium(c):
     st, out = c.post('save_pull', {})
     aq = out.get('save', {}).get('aquarium', []) if st == 200 and isinstance(out.get('save'), dict) else []
     return st, aq, out
+
+
+def save_pull_full(c):
+    st, out = c.post('save_pull', {})
+    return st, out.get('save', {}) if st == 200 and isinstance(out.get('save'), dict) else {}, out
+
+
+def stripe_sig(raw, secret, ts=None):
+    ts = int(time.time() if ts is None else ts)
+    mac = hmac.new(secret.encode('utf-8'), f'{ts}.'.encode('ascii') + raw, hashlib.sha256).hexdigest()
+    return f't={ts},v1={mac}'
+
+
+def paddle_sig(raw, secret, ts=None):
+    ts = int(time.time() if ts is None else ts)
+    mac = hmac.new(secret.encode('utf-8'), f'{ts}:'.encode('ascii') + raw, hashlib.sha256).hexdigest()
+    return f'ts={ts};h1={mac}'
+
+
+def insert_billing_order(user_id, sku, provider, idem_key):
+    order_id = f'ord_{provider}_{int(time.time() * 1000)}_{user_id}_{sku}'
+    payload = json.dumps(BILLING.BILLING_SKUS[sku]['benefits'], ensure_ascii=False, separators=(',', ':'))
+    db_exec(
+        '''INSERT INTO billing_orders
+           (order_id, user_id, provider, provider_checkout_id, provider_payment_id, sku, sku_type, client_channel,
+            currency, amount_minor, status, entitlement_payload, idempotency_key, country_code, created_at,
+            paid_at, fulfilled_at, refund_amount_minor, fail_reason)
+           VALUES (?, ?, ?, NULL, NULL, ?, ?, 'test', 'USD', ?, 'created', ?, ?, '', ?, NULL, NULL, 0, NULL)''',
+        (
+            order_id, user_id, provider, sku, BILLING.BILLING_SKUS[sku]['kind'],
+            int(BILLING.BILLING_SKUS[sku]['usd_minor']), payload, idem_key, time.time(),
+        ),
+    )
+    return order_id
 
 
 def aquarium_entry_from_pond_row(row, catch_id=None):
@@ -320,7 +360,7 @@ def _simulate_neon_probe_miss(CS):
             norm_sql = ' '.join(str(sql).split())
             self.calls.append((norm_sql, tuple(args)))
             if norm_sql == probe_sql:
-                return CS.ExecResult([CS.FlexRow(('tc', 'cc'), (13, 8))])
+                return CS.ExecResult([CS.FlexRow(('tc', 'cc'), (16, 8))])
             return CS.ExecResult(())
 
     store = object.__new__(CS.NeonHttpStore)
@@ -353,6 +393,8 @@ def _run_postgres_parity_checks():
 
     store_cols = _store_schema_columns(SS)
     pg_cols = _pg_schema_columns(CS)
+    store_tables = sorted({col.split('.', 1)[0] for col in store_cols})
+    pg_tables = sorted({col.split('.', 1)[0] for col in pg_cols})
     missing_in_store = sorted(pg_cols - store_cols)
     missing_in_pg = sorted(store_cols - pg_cols)
     check(
@@ -361,15 +403,40 @@ def _run_postgres_parity_checks():
         json.dumps({'missingInStore': missing_in_store, 'missingInPg': missing_in_pg}, ensure_ascii=True),
     )
     check(
+        'PG schema expands to 18 tables',
+        len(pg_tables) == 18,
+        json.dumps(pg_tables),
+    )
+    check(
+        'SQLite schema expands to 18 tables',
+        len(store_tables) == 18,
+        json.dumps(store_tables),
+    )
+    check(
+        'billing tables exist on both SQLite and Postgres schemas',
+        all(name in pg_tables and name in store_tables for name in ('billing_orders', 'user_entitlements', 'webhook_events')),
+        json.dumps({'pg': pg_tables, 'sqlite': store_tables}),
+    )
+    check(
+        '_AUTO_ID_TABLES includes billing entitlement tables',
+        'user_entitlements' in CS._AUTO_ID_TABLES and 'webhook_events' in CS._AUTO_ID_TABLES,
+        json.dumps(sorted(CS._AUTO_ID_TABLES)),
+    )
+    check(
         'schema parity includes users.is_dev on both stores',
         'users.is_dev' in pg_cols and 'users.is_dev' in store_cols,
         json.dumps({'pgHas': 'users.is_dev' in pg_cols, 'sqliteHas': 'users.is_dev' in store_cols}),
     )
+    check(
+        'schema parity includes catches.is_dev on both stores',
+        'catches.is_dev' in pg_cols and 'catches.is_dev' in store_cols,
+        json.dumps({'pgHas': 'catches.is_dev' in pg_cols, 'sqliteHas': 'catches.is_dev' in store_cols}),
+    )
 
     probe_pairs = _probe_column_pairs(CS._PG_READY_PROBE_SQL)
     check(
-        '_PG_READY_PROBE_SQL probes exactly 9 evolved columns',
-        len(probe_pairs) == 9,
+        '_PG_READY_PROBE_SQL probes exactly 10 evolved columns',
+        len(probe_pairs) == 10,
         json.dumps(sorted(f'{table}.{col}' for table, col in probe_pairs)),
     )
     check(
@@ -377,26 +444,36 @@ def _run_postgres_parity_checks():
         ('users', 'is_dev') in probe_pairs,
         json.dumps(sorted(f'{table}.{col}' for table, col in probe_pairs)),
     )
+    check(
+        '_PG_READY_PROBE_SQL probes catches.is_dev explicitly',
+        ('catches', 'is_dev') in probe_pairs,
+        json.dumps(sorted(f'{table}.{col}' for table, col in probe_pairs)),
+    )
 
     sim = _simulate_neon_probe_miss(CS)
     check(
-        'Neon cc=8 probe miss reruns schema instead of early return',
+        'Neon cc=9 probe miss reruns schema instead of early return',
         sim['ran_schema'] and sim['inited'] and sim['evolved'],
         json.dumps(sim, ensure_ascii=True),
     )
     check(
-        'Neon cc=8 rerun includes ALTER TABLE users ... is_dev',
+        'Neon cc=9 rerun includes ALTER TABLE users ... is_dev',
         sim['has_user_alter'],
+        json.dumps(sim, ensure_ascii=True),
+    )
+    check(
+        'Neon cc=9 rerun includes ALTER TABLE catches ... is_dev',
+        any('ALTER TABLE catches ADD COLUMN IF NOT EXISTS is_dev' in sql for sql in sim['sqls']),
         json.dumps(sim, ensure_ascii=True),
     )
 
     catch_sql, catch_ret = CS._sqlite_to_pg_numbered(
-        "INSERT INTO catches (user_id,ticket,species,kg,cm,q,spot,mode,at,state,used) VALUES (?,?,?,?,?,?,?,?,?,'landed','dish')"
+        "INSERT INTO catches (user_id,ticket,species,kg,cm,q,spot,mode,at,state,used,is_dev) VALUES (?,?,?,?,?,?,?,?,?,'landed','dish',0)"
     )
     catch_sql = _normalized_sql(catch_sql)
     check(
         'Neon translator handles catches INSERT RETURNING id',
-        catch_ret is True and catch_sql.endswith('RETURNING id') and '$9' in catch_sql,
+        catch_ret is True and catch_sql.endswith('RETURNING id') and '$9' in catch_sql and "'dish',0" in catch_sql,
         catch_sql,
     )
 
@@ -430,15 +507,14 @@ def _run_postgres_parity_checks():
 
     board_sql, board_ret = CS._sqlite_to_pg_numbered(
         """SELECT s.*, u.name
-           FROM (SELECT user_id, COUNT(*) v, NULL species, NULL cm FROM catches WHERE state='landed' AND at>=? GROUP BY user_id) s
+           FROM (SELECT user_id, COUNT(*) v, NULL species, NULL cm FROM catches WHERE state='landed' AND at>=? AND COALESCE(is_dev, 0)=? GROUP BY user_id) s
            JOIN users u ON u.id=s.user_id
-           WHERE COALESCE(u.is_dev, 0)=?
            ORDER BY s.v DESC, u.id"""
     )
     board_sql = _normalized_sql(board_sql)
     check(
         'Neon translator preserves board dev-filter query',
-        board_ret is False and 'COALESCE(u.is_dev, 0)=$2' in board_sql and '$1' in board_sql,
+        board_ret is False and 'COALESCE(is_dev, 0)=$2' in board_sql and '$1' in board_sql,
         board_sql,
     )
 
@@ -462,13 +538,13 @@ def _run_postgres_parity_checks():
     )
 
     cook_sql, cook_ret = CS._sqlite_to_pg_numbered(
-        """INSERT INTO catches (user_id,ticket,species,kg,cm,q,spot,mode,at,state,used)
-           VALUES (?,?,?,?,?,?,'reservoir','tai',?,'hospitality','dish')"""
+        """INSERT INTO catches (user_id,ticket,species,kg,cm,q,spot,mode,at,state,used,is_dev)
+           VALUES (?,?,?,?,?,?,'reservoir','tai',?,'hospitality','dish',0)"""
     )
     cook_sql = _normalized_sql(cook_sql)
     check(
         'Neon translator handles cook hospitality catch INSERT RETURNING id',
-        cook_ret is True and "VALUES ($1,$2,$3,$4,$5,$6,'reservoir','tai',$7,'hospitality','dish') RETURNING id" in cook_sql,
+        cook_ret is True and "VALUES ($1,$2,$3,$4,$5,$6,'reservoir','tai',$7,'hospitality','dish',0) RETURNING id" in cook_sql,
         cook_sql,
     )
 
@@ -844,6 +920,48 @@ def main():
           ),
           f'{st} {out}')
 
+    # --- once-per-process save->catches backfill before the first public board/ponds request
+    backfill = register(name('bfill'))
+    bf_black = catch_valid(backfill, species='blackcarp', spot='reservoir', mode='tai')
+    bf_giant = catch_valid(backfill, species='giant', spot='harbor', mode='sea')
+    bf_bass = catch_valid(backfill, species='bass', spot='villa', mode='lure')
+    st, out = backfill.post('save_push', {'save': {
+        'coins': 4321,
+        'dex': {
+            'blackcarp': {'count': 3, 'best': {'kg': bf_black['kg'], 'cm': bf_black['cm'], 'q': bf_black['q']}},
+            'giant': {'count': 2, 'best': {'kg': bf_giant['kg'], 'cm': bf_giant['cm'], 'q': bf_giant['q']}},
+            'bass': {'count': 4, 'best': {'kg': bf_bass['kg'], 'cm': bf_bass['cm'], 'q': bf_bass['q']}},
+        }
+    }})
+    check('save_push seeds blackcarp giant bass dex history for backfill',
+          st == 200 and isinstance(out.get('save', {}).get('dex'), dict),
+          f'{st} {out}')
+    db_exec('DELETE FROM catches WHERE user_id=?', (backfill.user_id,))
+    counts_after_purge = db_exec('SELECT COUNT(*) FROM catches WHERE user_id=?', (backfill.user_id,))
+    check('backfill test account catches can be purged to simulate historical saves-only player',
+          bool(counts_after_purge) and counts_after_purge[0][0] == 0,
+          str(counts_after_purge))
+    st, out = backfill.post('board', {'board': 'biggest', 'scope': 'all', 'species': 'giant', 'page': 0, 'size': 10})
+    giant_row = next((r for r in out.get('rows', []) if r.get('user') == backfill.user_id), None) if st == 200 else None
+    check('board auto-backfills saves into catches for giant historical PB',
+          st == 200 and giant_row and abs(float(giant_row.get('value') or 0) - bf_giant['kg']) < 0.02,
+          f'{st} {out}')
+    st, out = backfill.post('board', {'board': 'biggest', 'scope': 'all', 'species': 'blackcarp', 'page': 0, 'size': 10})
+    black_row = next((r for r in out.get('rows', []) if r.get('user') == backfill.user_id), None) if st == 200 else None
+    check('board auto-backfills blackcarp historical PB that was previously legacy-blocked',
+          st == 200 and black_row and abs(float(black_row.get('value') or 0) - bf_black['kg']) < 0.02,
+          f'{st} {out}')
+    st, out = backfill.post('board', {'board': 'biggest', 'scope': 'all', 'species': 'bass', 'page': 0, 'size': 10})
+    bass_row = next((r for r in out.get('rows', []) if r.get('user') == backfill.user_id), None) if st == 200 else None
+    check('board auto-backfills bass historical PB that was previously legacy-blocked',
+          st == 200 and bass_row and abs(float(bass_row.get('value') or 0) - bf_bass['kg']) < 0.02,
+          f'{st} {out}')
+    st, out = backfill.post('ponds', {'includeSelf': True})
+    backfill_me = next((p for p in out.get('ponds', []) if p.get('id') == backfill.user_id), None) if st == 200 else None
+    check('ponds directory reflects auto-backfilled species richness and best fish',
+          st == 200 and backfill_me and backfill_me.get('speciesCount', 0) >= 3 and backfill_me.get('bestKg', 0) >= bf_giant['kg'] - 0.02,
+          f'{st} {out}')
+
     # --- boards
     for kind in ('total', 'biggest', 'species', 'lost'):
         for scope in ('all', 'week'):
@@ -1078,6 +1196,149 @@ def main():
     _run_postgres_parity_checks()
     time.sleep(0.6)
 
+    # --- Wave-2B: billing catalog, sandbox fulfillment, monthly pass stacking, webhook HMAC
+    st, out = a.post('billing_catalog', {})
+    check('billing_catalog exposes sandbox compliance mode by default',
+          st == 200 and out.get('mode') == 'sandbox' and len(out.get('catalog', [])) == 5,
+          f'{st} {out}')
+    check('billing_catalog exposes pass claim reward and iaa limits',
+          st == 200 and out.get('dailyClaim', {}).get('reward', {}).get('coins') == 6000
+          and out.get('iaa', {}).get('limits', {}).get('chum_refill') == 3,
+          f'{st} {out}')
+
+    idem = f'idem_{int(time.time() * 1000)}'
+    st1, out1 = a.post('order_create', {'sku': 'starter_pack_v1', 'idempotency_key': idem, 'client_channel': 'social_test'})
+    st2, out2 = a.post('order_create', {'sku': 'starter_pack_v1', 'idempotency_key': idem, 'client_channel': 'social_test'})
+    starter_order = out1.get('order', {}).get('orderId') if st1 == 200 else None
+    check('order_create is idempotent for the same key',
+          st1 == 200 and st2 == 200 and starter_order and starter_order == out2.get('order', {}).get('orderId'),
+          f'{st1} {out1} / {st2} {out2}')
+
+    st, out = a.post('order_complete_sandbox', {'order_id': starter_order})
+    check('starter pack sandbox completion fulfills and grants rewards',
+          st == 200 and out.get('order', {}).get('status') == 'fulfilled'
+          and out.get('grants', {}).get('coins') == 38000
+          and out.get('grants', {}).get('chum') == 15
+          and out.get('entitlements', {}).get('starterPack') is True,
+          f'{st} {out}')
+    st, save_after_starter, out = save_pull_full(a)
+    starter_ent = save_after_starter.get('entitlements', {}) if isinstance(save_after_starter, dict) else {}
+    check('starter pack persists into cloud save entitlements',
+          st == 200 and starter_ent.get('starterPack') is True
+          and (starter_ent.get('cosmetics') or {}).get('rod_bamboo_gilt') is True,
+          f'{st} {out}')
+    st, out = a.post('order_create', {'sku': 'starter_pack_v1', 'idempotency_key': idem + '_second'})
+    check('starter pack is limited to one purchase per account',
+          st == 409 and out.get('error') == 'owned',
+          f'{st} {out}')
+
+    st, save_before_pass, out = save_pull_full(a)
+    pass_before = int((save_before_pass.get('entitlements') or {}).get('monthlyPassUntil') or 0)
+    st, out = a.post('order_create', {'sku': 'monthly_pass_30d', 'idempotency_key': idem + '_pass1'})
+    pass_order_1 = out.get('order', {}).get('orderId') if st == 200 else None
+    st, out = a.post('order_complete_sandbox', {'order_id': pass_order_1})
+    pass_until_1 = int((out.get('entitlements') or {}).get('monthlyPassUntil') or 0) if st == 200 else 0
+    st, out = a.post('order_create', {'sku': 'monthly_pass_30d', 'idempotency_key': idem + '_pass2'})
+    pass_order_2 = out.get('order', {}).get('orderId') if st == 200 else None
+    st, out = a.post('order_complete_sandbox', {'order_id': pass_order_2})
+    pass_until_2 = int((out.get('entitlements') or {}).get('monthlyPassUntil') or 0) if st == 200 else 0
+    check('monthly pass stacks by a full second 30-day block',
+          pass_until_1 > int(time.time()) and pass_until_2 >= pass_until_1 + (30 * 86400) - 5 and pass_until_1 >= pass_before,
+          json.dumps({'before': pass_before, 'after1': pass_until_1, 'after2': pass_until_2}))
+
+    st, save_before_claim, out = save_pull_full(a)
+    coins_before_claim = int(save_before_claim.get('coins') or 0)
+    chum_before_claim = int(save_before_claim.get('chum') or 0)
+    st, out = a.post('billing_claim_daily', {})
+    check('billing_claim_daily pays out once while monthly pass is active',
+          st == 200 and out.get('reward', {}).get('coins') == 6000
+          and out.get('reward', {}).get('chum') == 5
+          and out.get('entitlements', {}).get('lastDailyPassClaim'),
+          f'{st} {out}')
+    st, save_after_claim, out = save_pull_full(a)
+    check('daily pass claim persists to cloud save wallet and claim day',
+          st == 200
+          and int(save_after_claim.get('coins') or 0) >= coins_before_claim + 6000
+          and int(save_after_claim.get('chum') or 0) >= chum_before_claim + 5
+          and (save_after_claim.get('entitlements') or {}).get('lastDailyPassClaim') == BILLING.utc_day(),
+          f'{st} {out}')
+    st, out = a.post('billing_claim_daily', {})
+    check('billing_claim_daily rejects a second claim on the same UTC day',
+          st == 409 and out.get('error') == 'claimed',
+          f'{st} {out}')
+
+    st, out = a.post('iaa_reward_claim', {'slot': 'chum_refill'})
+    check('iaa_reward_claim grants voluntary chum supply',
+          st == 200 and out.get('reward', {}).get('chum') == 4 and out.get('usedToday') == 1,
+          f'{st} {out}')
+
+    stripe_order = insert_billing_order(a.user_id, 'season_pass_s1', 'stripe', f'stripe_{int(time.time() * 1000)}')
+    stripe_mode = {
+        'provider': 'stripe',
+        'mode': 'stripe',
+        'secret_key': STRIPE_SECRET_KEY,
+        'webhook_secret': STRIPE_WEBHOOK_SECRET,
+    }
+    stripe_meta = BILLING.sign_checkout_metadata(stripe_order, a.user_id, 'season_pass_s1', stripe_mode)
+    stripe_payload = {
+        'id': f'evt_stripe_{int(time.time() * 1000)}',
+        'type': 'checkout.session.completed',
+        'data': {
+            'object': {
+                'id': 'cs_test_stripe_1',
+                'payment_intent': 'pi_test_stripe_1',
+                'payment_status': 'paid',
+                'client_reference_id': stripe_order,
+                'metadata': stripe_meta,
+            }
+        }
+    }
+    stripe_raw = json.dumps(stripe_payload, separators=(',', ':')).encode('utf-8')
+    st, out = Client().post('billing_webhook', raw=stripe_raw, headers={'Stripe-Signature': stripe_sig(stripe_raw, STRIPE_WEBHOOK_SECRET)})
+    check('Stripe webhook HMAC validates and fulfills season pass order',
+          st == 200 and out.get('processed') is True and out.get('duplicate') is False
+          and out.get('entitlements', {}).get('seasonPassS1') is True,
+          f'{st} {out}')
+    st, out = Client().post('billing_webhook', raw=stripe_raw, headers={'Stripe-Signature': stripe_sig(stripe_raw, STRIPE_WEBHOOK_SECRET)})
+    check('Stripe webhook replay is rejected as a duplicate event',
+          st == 200 and out.get('duplicate') is True and out.get('processed') is False,
+          f'{st} {out}')
+    st, out = Client().post('billing_webhook', raw=stripe_raw, headers={'Stripe-Signature': 't=1,v1=deadbeef'})
+    check('Stripe webhook with forged signature is refused',
+          st == 403 and out.get('error') == 'sig',
+          f'{st} {out}')
+
+    paddle_order = insert_billing_order(a.user_id, 'cosmetic_pet_wardrobe', 'paddle', f'paddle_{int(time.time() * 1000)}')
+    paddle_mode = {
+        'provider': 'paddle',
+        'mode': 'paddle',
+        'api_key': os.environ.get('PADDLE_API_KEY', ''),
+        'webhook_secret': PADDLE_WEBHOOK_SECRET,
+    }
+    paddle_meta = BILLING.sign_checkout_metadata(paddle_order, a.user_id, 'cosmetic_pet_wardrobe', paddle_mode)
+    paddle_payload = {
+        'event_id': f'evt_paddle_{int(time.time() * 1000)}',
+        'event_type': 'transaction.paid',
+        'data': {
+            'id': 'txn_paddle_1',
+            'status': 'paid',
+            'custom_data': paddle_meta,
+        }
+    }
+    paddle_raw = json.dumps(paddle_payload, separators=(',', ':')).encode('utf-8')
+    st, out = Client().post('billing_webhook', raw=paddle_raw, headers={'Paddle-Signature': paddle_sig(paddle_raw, PADDLE_WEBHOOK_SECRET)})
+    check('Paddle webhook HMAC validates and fulfills cosmetic order',
+          st == 200 and out.get('processed') is True and (out.get('entitlements', {}).get('cosmetics') or {}).get('pet_wardrobe_festive') is True,
+          f'{st} {out}')
+    st, out = Client().post('billing_webhook', raw=paddle_raw, headers={'Paddle-Signature': paddle_sig(paddle_raw, PADDLE_WEBHOOK_SECRET)})
+    check('Paddle webhook replay is rejected as a duplicate event',
+          st == 200 and out.get('duplicate') is True and out.get('processed') is False,
+          f'{st} {out}')
+    st, out = Client().post('billing_webhook', raw=paddle_raw, headers={'Paddle-Signature': 'ts=1;h1=deadbeef'})
+    check('Paddle webhook with forged signature is refused',
+          st == 403 and out.get('error') == 'sig',
+          f'{st} {out}')
+
     # --- chaos: stale save resurrection guard after steal / blast
     stale_owner = register(name('staleo'))
     stale_raider = register(name('staler'))
@@ -1097,7 +1358,9 @@ def main():
         'guarded': False,
     }
     st, out = save_push_aquarium(stale_owner, [stale_item])
-    check('stale-owner save_push seeds 1 pond fish cleanly', st == 200 and len(out.get('save', {}).get('aquarium', [])) == 1, f'{st} {out}')
+    check('stale-owner save_push seeds 1 pond fish cleanly',
+          st == 200 and out.get('authoritativeAliveCount') == 1 and stale_fish in out.get('authoritativeAlivePondIds', []),
+          f'{st} {out}')
     st, out = stale_raider.post('steal', {'owner': stale_owner.user_id, 'fish': stale_fish})
     check('stale-owner victim fish can be stolen before stale save replay', st == 200 and out.get('ok'), f'{st} {out}')
     st, out = save_push_aquarium(stale_owner, [dict(stale_item)])
@@ -1270,9 +1533,125 @@ def main():
     st, out = board_owner.post('board', {'board': 'biggest', 'scope': 'all', 'page': 0, 'size': 30})
     pub_names = [r.get('name') for r in out.get('rows', [])] if st == 200 else []
     check('public leaderboard hides dev-sandbox anglers from normal players', st == 200 and board_dev.account not in pub_names, f'{st} {out}')
+    board_owner_dev_view = Client(dev=True)
+    board_owner_dev_view.token = board_owner.token
+    st, out = board_owner_dev_view.post('board', {'board': 'biggest', 'scope': 'all', 'page': 0, 'size': 30, 'boardMode': 'public'})
+    owner_public_dev_view = next((r for r in out.get('rows', []) if r.get('user') == board_owner.user_id), None) if st == 200 else None
+    check('public leaderboard keeps a normal player visible even when that player later opens dev mode',
+          st == 200 and owner_public_dev_view and abs(float(owner_public_dev_view.get('value') or 0) - owner_biggest) < 0.02,
+          f'{st} {out}')
     st, out = board_dev.post('board', {'board': 'biggest', 'scope': 'all', 'page': 0, 'size': 30})
     dev_names = [r.get('name') for r in out.get('rows', [])] if st == 200 else []
     check('dev leaderboard view keeps sandbox anglers visible inside dev mode', st == 200 and board_dev.account in dev_names, f'{st} {out}')
+    st, out = board_dev.post('board', {'board': 'biggest', 'scope': 'all', 'page': 0, 'size': 30, 'boardMode': 'public'})
+    dev_pub_names = [r.get('name') for r in out.get('rows', [])] if st == 200 else []
+    check('explicit public boardMode hides dev sandbox anglers even inside dev mode',
+          st == 200 and board_dev.account not in dev_pub_names,
+          f'{st} {out}')
+    st, out = board_dev.post('board', {'board': 'biggest', 'scope': 'all', 'page': 0, 'size': 30, 'boardMode': 'dev'})
+    dev_explicit_names = [r.get('name') for r in out.get('rows', [])] if st == 200 else []
+    check('explicit dev boardMode keeps sandbox anglers visible inside dev mode',
+          st == 200 and board_dev.account in dev_explicit_names,
+          f'{st} {out}')
+
+    # --- Wave-3A: real-player 3-seat arena lifecycle
+    arena_a = register(name('arenaa'))
+    arena_b = register(name('arenab'))
+    arena_c = register(name('arenac'))
+    st, out = arena_a.post('arena_create', {
+        'title': 'Reservoir Triple',
+        'spot': 'reservoir',
+        'mode': 'tai',
+        'maxPlayers': 3,
+        'durationS': 180,
+        'winRule': 'total_weight'
+    })
+    room = out.get('room', {}) if st == 200 else {}
+    room_id = room.get('roomId')
+    room_code = room.get('code')
+    check('arena_create opens a 3-player reservoir room',
+          st == 200 and room_id and room_code and room.get('maxPlayers') == 3 and room.get('playerCount') == 1,
+          f'{st} {out}')
+    st, out = arena_b.post('arena_join', {'code': room_code})
+    check('arena_join accepts friend #1 into the host room',
+          st == 200 and out.get('room', {}).get('playerCount') == 2,
+          f'{st} {out}')
+    st, out = arena_c.post('arena_join', {'roomId': room_id})
+    check('arena_join accepts friend #2 into the host room',
+          st == 200 and out.get('room', {}).get('playerCount') == 3,
+          f'{st} {out}')
+    st, out = arena_a.post('arena_list', {})
+    list_room = next((r for r in out.get('rooms', []) if r.get('roomId') == room_id), None) if st == 200 else None
+    check('arena_list advertises the waiting room publicly',
+          st == 200 and list_room and list_room.get('playerCount') == 3 and list_room.get('state') == 'waiting',
+          f'{st} {out}')
+    st, out = arena_a.post('arena_ready', {'roomId': room_id, 'ready': True})
+    check('arena_ready marks the host ready', st == 200 and out.get('room', {}).get('readyCount') >= 1, f'{st} {out}')
+    st, out = arena_b.post('arena_ready', {'roomId': room_id, 'ready': True})
+    check('arena_ready marks friend #1 ready', st == 200 and out.get('room', {}).get('readyCount') >= 2, f'{st} {out}')
+    st, out = arena_c.post('arena_ready', {'roomId': room_id, 'ready': True})
+    check('arena_ready marks friend #2 ready', st == 200 and out.get('room', {}).get('readyCount') == 3, f'{st} {out}')
+    st, out = arena_a.post('arena_start', {'roomId': room_id})
+    started_room = out.get('room', {}) if st == 200 else {}
+    check('arena_start launches the room once all three players are ready',
+          st == 200 and started_room.get('state') == 'active' and started_room.get('playerCount') == 3,
+          f'{st} {out}')
+
+    st_a, out_a, _ = fish(arena_a, species='blackcarp', spot='reservoir', mode='tai')
+    st_b, out_b, _ = fish(arena_b, species='carp', spot='reservoir', mode='tai')
+    st_c, out_c, _ = fish(arena_c, species='crucian', spot='reservoir', mode='tai')
+    catch_a = out_a.get('catch') if st_a == 200 else None
+    catch_b = out_b.get('catch') if st_b == 200 else None
+    catch_c = out_c.get('catch') if st_c == 200 else None
+    check('arena fish landings succeed for all 3 real players',
+          st_a == 200 and st_b == 200 and st_c == 200 and catch_a and catch_b and catch_c,
+          f'a={st_a} {out_a} b={st_b} {out_b} c={st_c} {out_c}')
+
+    st, out = arena_a.post('arena_catch', {'roomId': room_id, 'catchId': catch_a})
+    room_after_a = out.get('room', {}) if st == 200 else {}
+    me_a = room_after_a.get('me') or {}
+    check('arena_catch counts the host landed fish into live match standings',
+          st == 200 and me_a.get('fishCount') == 1 and me_a.get('totalKg', 0) > 0,
+          f'{st} {out}')
+    st, out = arena_b.post('arena_catch', {'roomId': room_id, 'catchId': catch_b})
+    room_after_b = out.get('room', {}) if st == 200 else {}
+    me_b = room_after_b.get('me') or {}
+    check('arena_catch counts friend #1 landed fish into live match standings',
+          st == 200 and me_b.get('fishCount') == 1 and me_b.get('totalKg', 0) > 0,
+          f'{st} {out}')
+    st, out = arena_c.post('arena_catch', {'roomId': room_id, 'catchId': catch_c})
+    room_after_c = out.get('room', {}) if st == 200 else {}
+    me_c = room_after_c.get('me') or {}
+    check('arena_catch counts friend #2 landed fish into live match standings',
+          st == 200 and me_c.get('fishCount') == 1 and me_c.get('totalKg', 0) > 0,
+          f'{st} {out}')
+
+    st, out = arena_a.post('arena_upgrade', {'roomId': room_id, 'upgrade': 'chum', 'payWith': 'fish'})
+    me_after_fish_upgrade = out.get('room', {}).get('me', {}) if st == 200 else {}
+    check('arena_upgrade can buy a tactical chum pulse using one arena fish',
+          st == 200 and me_after_fish_upgrade.get('chumUntil', 0) > 0 and me_after_fish_upgrade.get('fishCount') == 0,
+          f'{st} {out}')
+    st, out = arena_b.post('arena_upgrade', {'roomId': room_id, 'upgrade': 'chum', 'payWith': 'coins'})
+    me_after_coin_upgrade = out.get('room', {}).get('me', {}) if st == 200 else {}
+    check('arena_upgrade can buy a tactical chum pulse using personal cloud coins',
+          st == 200 and me_after_coin_upgrade.get('chumUntil', 0) > 0 and int(out.get('coinsAfter') or 0) < 700,
+          f'{st} {out}')
+
+    db_exec('UPDATE arena_rooms SET ends_at=? WHERE room_id=?', (time.time() - 1, room_id))
+    st, out = arena_a.post('arena_state', {'roomId': room_id})
+    settled_room = out.get('room', {}) if st == 200 else {}
+    check('arena_state auto-settles the room once ends_at has elapsed',
+          st == 200 and settled_room.get('state') == 'finished' and settled_room.get('winnerId') == arena_a.user_id,
+          f'{st} {out}')
+    st, save_after_arena_a, out = save_pull_full(arena_a)
+    check('arena winner settlement writes prize coins back into the cloud save',
+          st == 200 and int(save_after_arena_a.get('coins') or 0) > 700,
+          f'{st} {out}')
+    check('arena finished room keeps a 3-player podium summary',
+          st == 200 and len(settled_room.get('podium', [])) == 3,
+          f'{st} {settled_room}')
+    st, out = arena_a.post('arena_leave', {'roomId': room_id})
+    check('arena_leave can close out a finished room cleanly', st == 200 and out.get('ok'), f'{st} {out}')
 
     # Let the shared per-IP request bucket refill before protocol / logout hardening checks.
     time.sleep(26.0)
@@ -1331,7 +1710,7 @@ def serve():
     game = GAME
     if '--game' in sys.argv:
         game = sys.argv[sys.argv.index('--game') + 1]
-    work_root = SOCIAL_WORK_ROOT if game == GAME else os.path.join(game, 'tmp_work_slimshi', 'pond_sell_cook_slimshi')
+    work_root = SOCIAL_WORK_ROOT if game == GAME else os.path.join(game, 'tmp_work_slimshi', 'w3a_arena_slimshi', 'social_test_runtime_slimshi')
     if os.path.isdir(work_root):
         shutil.rmtree(work_root, ignore_errors=True)
     os.makedirs(work_root, exist_ok=True)
@@ -1341,6 +1720,10 @@ def serve():
     env = dict(
         os.environ,
         FIDA_TICKET_TTL_SLIMSHI='5',
+        FIDA_BILLING_MODE_SLIMSHI='sandbox',
+        STRIPE_SECRET_KEY=STRIPE_SECRET_KEY,
+        STRIPE_WEBHOOK_SECRET=STRIPE_WEBHOOK_SECRET,
+        PADDLE_WEBHOOK_SECRET=PADDLE_WEBHOOK_SECRET,
         PYTHONPYCACHEPREFIX=os.path.join(work_root, 'pycache_slimshi'),
     )
     p = subprocess.Popen([sys.executable, os.path.join(game, 'tools_slimshi', 'serve_slimshi.py'), str(port), '127.0.0.1',

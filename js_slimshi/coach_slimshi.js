@@ -270,6 +270,20 @@ const ZH_ADAPT = {
     ['鼠标往', '左摇杆往'],
     ['鼠标瞄准', '用左摇杆瞄准'],
     ['按空格', '点金色大键']
+  ],
+  gamepad: [
+    ['按住左键', '按住 RT'],
+    ['点一下左键', '按一下 RT'],
+    ['点左键', '按 RT'],
+    ['点右键', '按 LT'],
+    ['配合右键', '配合 LT'],
+    ['把鼠标往', '用左摇杆往'],
+    ['鼠标往', '左摇杆往'],
+    ['鼠标瞄准', '用左摇杆瞄准'],
+    ['按空格', '按 A 键'],
+    ['按住 F', '按住 B'],
+    ['Q / E', 'LB / RB'],
+    ['按 T', '按 Y 键']
   ]
 };
 const EN_ADAPT = {
@@ -320,11 +334,38 @@ const EN_ADAPT = {
     ['Click to', 'Tap the big right button to'],
     ['click to', 'tap the big right button to'],
     ['click it', 'tap it']
+  ],
+  gamepad: [
+    ['hold left click', 'hold RT'],
+    ['Hold left click', 'Hold RT'],
+    ['Tap left click', 'Tap RT'],
+    ['tapping right click', 'tapping LT'],
+    ['right click to', 'press LT to'],
+    ['Right click', 'LT'],
+    ['right click', 'LT'],
+    ['left click', 'RT'],
+    ['strike with Space', 'strike with A'],
+    ['press Space', 'press A'],
+    ['Press Space', 'Press A'],
+    ['click at once', 'press RT at once'],
+    ['click promptly', 'press RT promptly'],
+    ['click to throw', 'press RT to throw'],
+    ['click to engage', 'press RT to engage'],
+    ['click to drop', 'press RT to drop'],
+    ['click again', 'press RT again'],
+    ['click to set', 'press RT to set'],
+    ['Click to', 'Press RT to'],
+    ['click to', 'press RT to'],
+    ['click it', 'press A'],
+    ['hold F', 'hold B'],
+    ['Hold F', 'Hold B'],
+    ['Press T', 'Press Y'],
+    ['press T', 'press Y']
   ]
 };
 
 function adaptStepCopy(text, scheme, isZh) {
-  if (!text || (scheme !== 'keyboard' && scheme !== 'mouse' && scheme !== 'touch')) return text;
+  if (!text || (scheme !== 'keyboard' && scheme !== 'mouse' && scheme !== 'touch' && scheme !== 'gamepad')) return text;
   const pairs = (isZh ? ZH_ADAPT : EN_ADAPT)[scheme];
   if (!pairs) return text;
   let out = String(text);
@@ -352,7 +393,7 @@ export function createCoach(h, { game, profile, persist, lang, touch, bus, onCha
       const sel = profile.settings.controlScheme;
       if (sel && sel !== 'auto') s = sel;
     }
-    if (s === 'keyboard' || s === 'mouse' || s === 'touch' || s === 'kbmouse') return s;
+    if (s === 'keyboard' || s === 'mouse' || s === 'touch' || s === 'kbmouse' || s === 'gamepad') return s;
     return touch() ? 'touch' : 'kbmouse';
   }
 

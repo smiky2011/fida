@@ -30,6 +30,7 @@ import {
 import { setFishAssetMutationDefer, flushDeferredFishAssetWork, setFishPerfHints } from './fish_slimshi.js';
 import { installQualityAdvisor } from './quality_advisor_slimshi.js';
 import { showCuteSceneLoader } from './fishloader_slimshi.js';
+import { installGamepadSlimshi, updateGamepadSlimshi } from './gamepad_slimshi.js';
 
 const params = new URLSearchParams(location.search);
 if (params.get('lang')) profile.settings.lang = params.get('lang');
@@ -134,6 +135,7 @@ game.onBeforeSpotLoad = () => ensureSharedTerrainTextures();
 markBootPhase('game-ready');
 const ui = createUI(game, engine);
 markBootPhase('ui-ready');
+const gamepad = installGamepadSlimshi({ game, input, ui, bus });
 const qualityAdvisor = installQualityAdvisor({ engine, game, ui });
 // modes reach the review desk through the game (a baitcaster's bird's nest is picked out there)
 game.ui = ui;
@@ -354,11 +356,13 @@ function frame(now, fixedDt = null, draw = true) {
       assetWork += flushCustomTexGPU(engine.renderer, 24);
       assetWork += flushDeferredCustomTexMutations(24);
     } else if (!activeAction) {
-      // Keep async mutations queued during play and release a few jobs on idle frames.
-      assetWork += flushCustomTexDecodeWork({ budgetMs: 1.8, maxTasks: 1 });
-      assetWork += flushDeferredFishAssetWork({ budgetMs: 2.0, maxTasks: 1 });
+      // Decode + GPU upload stay cheap on idle frames; never mutate PBR map slots mid-play.
+      assetWork += flushCustomTexDecodeWork({ budgetMs: 1.5, maxTasks: 1 });
       assetWork += flushCustomTexGPU(engine.renderer, 1);
-      assetWork += flushDeferredCustomTexMutations(1);
+      if (!deferRuntimeMutations) {
+        assetWork += flushDeferredCustomTexMutations(1);
+        assetWork += flushDeferredFishAssetWork({ budgetMs: 2.0, maxTasks: 1 });
+      }
     }
     const warmupStage = game.warmup?.status.stage;
     if (game.warmup && !game.warmup.status.ready && (warmGate || (!deferRuntimeMutations && !activeAction))) {
@@ -379,6 +383,7 @@ function frame(now, fixedDt = null, draw = true) {
       ui.bootDetail(quickProg, '正在展开水墨卷轴…', 'Opening Song-ink title scroll…');
     }
 
+    updateGamepadSlimshi(dt);
     game.update(dt);
     engine.renderer.info.autoReset = false;
     let armedLiveBake = false;
@@ -470,7 +475,7 @@ if (!manual) requestAnimationFrame(frame);
 /* A handle for scripted play-testing. */
 markBootPhase('exports-ready');
 window.__fida = {
-  engine, game, ui, profile, input, THREE, bus, photo, meta, music, sfx,
+  engine, game, ui, profile, input, THREE, bus, photo, meta, music, sfx, gamepad,
   step(n = 1, dt = 1 / 30) {
     const out = [];
     for (let i = 0; i < n; i++) { const a = performance.now(); frame(a, dt); out.push(Math.round(performance.now() - a)); }

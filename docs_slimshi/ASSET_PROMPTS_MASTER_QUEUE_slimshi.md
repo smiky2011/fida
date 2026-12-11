@@ -216,3 +216,27 @@ M heavy predator carbon ice rod with stout backbone and oversized freeze-free gu
 | R4 | `fida_armory_packR4_ice_rods_and_flyreel_4_slimshi.zip` | `gear_rod_ice_l_allround_slimshi.jpg` | `800x600` | ✅通过 | 冰钓竿形态准确。 |
 | R4 | `fida_armory_packR4_ice_rods_and_flyreel_4_slimshi.zip` | `gear_rod_ice_m_walleye_slimshi.jpg` | `800x600` | ✅通过 | 冰钓竿形态准确。 |
 | R4 | `fida_armory_packR4_ice_rods_and_flyreel_4_slimshi.zip` | `reel_fly_cnc_arbor_spokes_cutout_slimshi.png` | `1024x1024` | ✅通过 | 纯黑底单轮面，无四宫格，符合要求。 |
+
+## 🌊 Morning Bonus Queue: Saltwater Reef Estate & Raid Slapstick FX (`Pack S1` & `Pack S2`, 2 × 4-Grid Packs = 8 High-Impact Textures)
+
+### Pack S1 — Saltwater Reef Estate (4× `1024x1024` grid, 2048x2048 total)
+**建议 zip 名：** `fida_packS1_saltwater_reef_estate_4_slimshi.zip`
+
+```text
+Please generate a single 2048x2048 image containing a 2x2 grid of 1024x1024 textures, packaged inside fida_packS1_saltwater_reef_estate_4_slimshi.zip.
+- Top-Left: coral_sand_pbr_albedo_slimshi.jpg (seamless PBR coral sand with crushed shells and sun-bleached fragments).
+- Top-Right: actinic_reef_backdrop_panorama_slimshi.jpg (deep 450nm royal-blue oceanarium backdrop mural with hazy distant reef silhouettes).
+- Bottom-Left: giant_clam_tridacna_cutout_slimshi.png (top-down view of a vibrant blue/green Tridacna giant clam mantle on pure black background).
+- Bottom-Right: sea_anemone_tentacles_cutout_slimshi.png (top-down view of glowing bioluminescent sea anemone tentacles on pure black background).
+```
+
+### Pack S2 — Raid Slapstick FX & Gorgonian Fan (4× `1024x1024` grid, 2048x2048 total)
+**建议 zip 名：** `fida_packS2_raid_slapstick_and_gorgonian_4_slimshi.zip`
+
+```text
+Please generate a single 2048x2048 image containing a 2x2 grid of 1024x1024 textures, packaged inside fida_packS2_raid_slapstick_and_gorgonian_4_slimshi.zip.
+- Top-Left: gorgonian_sea_fan_cutout_slimshi.png (lacy intricate purple/red Gorgonian sea fan coral on pure black background).
+- Top-Right: slapstick_egg_yolk_splatter_slimshi.png (translucent dripping golden egg yolk and white with cracked shell bits on pure black background).
+- Bottom-Left: slapstick_cabbage_leaf_splat_slimshi.png (wet wilted green cabbage leaf stuck to glass, on pure black background).
+- Bottom-Right: slapstick_flipflop_sole_slimshi.png (bottom sole of a bright summer flip-flop on pure black background).
+```

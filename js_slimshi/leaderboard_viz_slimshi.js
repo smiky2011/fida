@@ -322,6 +322,22 @@ function lbInjectStyles() {
       color: #597e9e;
       white-space: nowrap;
     }
+    .lb-status-chip {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      border: 1px solid #cfe0ee;
+      background: #f5f9fd;
+      color: #617f99;
+    }
+    .lb-status-chip.on {
+      background: #eafaf1;
+      border-color: #9ed5b4;
+      color: #1b7a56;
+    }
 
     /* Capsule Bar Slot (slim-web-design clip-path pattern) */
     .lb-bar-track {
@@ -803,6 +819,7 @@ export async function renderLeaderboardViz({
   currentUser,
   errText,
   openPond,
+  showBoardModeToggle = false,
   zh
 }) {
   lbInjectStyles();
@@ -810,6 +827,7 @@ export async function renderLeaderboardViz({
   const spName = (id) => (SPECIES[id] ? (zh() ? SPECIES[id].zh : SPECIES[id].en) : id || '');
 
   if (state.showSkyline === undefined) state.showSkyline = true;
+  if (!state.boardMode) state.boardMode = 'public';
 
   body.innerHTML = '';
   const wrap = lbEl('div', { class: 'lb-viz-wrap' });
@@ -890,23 +908,38 @@ export async function renderLeaderboardViz({
     pillsHost.appendChild(bar);
   };
 
-  leftTools.append(
+  const leftSegs = [
     makeSeg(boards, state.board, (v) => {
       state.board = v;
       if (v !== 'biggest') state.species = '';
       state.page = 0;
       renderLeaderboardViz({
-        body, state, boards, api, ping, refreshMe, isOnline, currentUser, errText, openPond, zh
+        body, state, boards, api, ping, refreshMe, isOnline, currentUser, errText, openPond, showBoardModeToggle, zh
       });
     }),
     makeSeg([['all', '总榜', 'All time'], ['week', '本周', 'This week']], state.scope, (v) => {
       state.scope = v;
       state.page = 0;
       renderLeaderboardViz({
-        body, state, boards, api, ping, refreshMe, isOnline, currentUser, errText, openPond, zh
+        body, state, boards, api, ping, refreshMe, isOnline, currentUser, errText, openPond, showBoardModeToggle, zh
       });
     })
-  );
+  ];
+  if (showBoardModeToggle) {
+    leftSegs.push(makeSeg(
+      [['public', '🌍 全服正式榜', '🌍 Public Board'], ['dev', '🛠️ 开发者沙盒榜', '🛠️ Dev Sandbox']],
+      state.boardMode || 'public',
+      (v) => {
+        state.boardMode = v;
+        state.page = 0;
+        invalidateLeaderboardVizCache();
+        renderLeaderboardViz({
+          body, state, boards, api, ping, refreshMe, isOnline, currentUser, errText, openPond, showBoardModeToggle, zh
+        });
+      }
+    ));
+  }
+  leftTools.append(...leftSegs);
 
   const skyBtn = lbEl(
     'button',
@@ -941,7 +974,7 @@ export async function renderLeaderboardViz({
         await ping();
         if (isOnline() && currentUser()) await refreshMe();
         renderLeaderboardViz({
-          body, state, boards, api, ping, refreshMe, isOnline, currentUser, errText, openPond, zh
+          body, state, boards, api, ping, refreshMe, isOnline, currentUser, errText, openPond, showBoardModeToggle, zh
         });
       }
     },
@@ -1001,6 +1034,11 @@ export async function renderLeaderboardViz({
     const fishDetail = state.board === 'biggest' && row.species
       ? lbEl('span', { class: 'lb-fish-sub' }, `· ${spName(row.species)}${row.cm ? ` (${row.cm} cm)` : ''}`)
       : null;
+    const statusChip = lbEl(
+      'span',
+      { class: `lb-status-chip ${row.online ? 'on' : ''}`.trim() },
+      row.online ? tr('🟢 在线', '🟢 Online') : tr('离线', 'Offline')
+    );
 
     const barFill = lbEl('i', {
       class: 'lb-bar-fill',
@@ -1049,6 +1087,7 @@ export async function renderLeaderboardViz({
           'div',
           { class: 'lb-row-meta' },
           lbEl('span', { class: 'lb-angler-name' }, row.name),
+          statusChip,
           isMe ? lbEl('span', { class: 'lb-me-chip' }, tr('✦ 我', '✦ Me')) : null,
           fishDetail,
           gapBadge
@@ -1077,6 +1116,7 @@ export async function renderLeaderboardViz({
       scope: state.scope,
       page: state.page,
       size: 10,
+      boardMode: state.boardMode || 'public',
       ...(state.board === 'biggest' && state.species ? { species: state.species } : {})
     };
     const r = await api('board', reqBody);
@@ -1259,7 +1299,7 @@ export async function renderLeaderboardViz({
       lbEl('div', { class: 'so-loading' }, tr('正在拉取代表鱼种天际线…', 'Fetching species skyline…')));
     card.appendChild(skyBody);
 
-    const cacheKey = `${state.scope}:${(currentUser() && currentUser().id) || 0}`;
+    const cacheKey = `${state.scope}:${state.boardMode || 'public'}:${(currentUser() && currentUser().id) || 0}`;
     const nowMs = Date.now();
     let skyItems = null;
 
@@ -1269,7 +1309,14 @@ export async function renderLeaderboardViz({
       const validSpecies = LB_SKYLINE_SPECIES.filter((s) => SPECIES[s.id]);
       const results = await Promise.all(
         validSpecies.map(async (s) => {
-          const res = await api('board', { board: 'biggest', scope: state.scope, species: s.id, page: 0, size: 5 });
+          const res = await api('board', {
+            board: 'biggest',
+            scope: state.scope,
+            species: s.id,
+            page: 0,
+            size: 5,
+            boardMode: state.boardMode || 'public'
+          });
           const topRow = res.ok && res.data && res.data.rows && res.data.rows[0] ? res.data.rows[0] : null;
           const meRow = res.ok && res.data && res.data.me ? res.data.me : null;
           const localPb = lbGetMyLocalSpeciesPb(s.id);
@@ -1340,7 +1387,7 @@ export async function renderLeaderboardViz({
             state.species = item.id;
             state.page = 0;
             renderLeaderboardViz({
-              body, state, boards, api, ping, refreshMe, isOnline, currentUser, errText, openPond, zh
+              body, state, boards, api, ping, refreshMe, isOnline, currentUser, errText, openPond, showBoardModeToggle, zh
             });
           }
         },

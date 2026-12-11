@@ -19,6 +19,7 @@ let KEY = isDev ? 'fida_profile_dev_slimshi_v1' : 'fida_profile_slimshi_v1';
 const HEAT_HALF_LIFE = 240;    // seconds: review heat halves every four minutes
 const STARTER_COINS = 700;
 const STARTER_CHUM = 3;
+const MONTHLY_PASS_CAPACITY_BONUS = 12;
 const STARTER_LINES = { l06: true, l10: true };
 const STARTER_LINE_BY_MODE = { tai: 'l10', lure: 'l10', sea: 'l10', fly: 'l10', ice: 'l10' };
 const STARTER_RODS = { 'tai:p28': true, 'lure:L': true, 'sea:M': true, 'fly:w5': true, 'ice:L': true };
@@ -80,6 +81,50 @@ const ECON_QUAL_FLAT = 2.4;
 function starterRods() { return { ...STARTER_RODS }; }
 function starterLines() { return { ...STARTER_LINES }; }
 function starterLineByMode() { return { ...STARTER_LINE_BY_MODE }; }
+function freshEntitlements() {
+  return {
+    starterPack: false,
+    monthlyPassUntil: 0,
+    seasonPassS1: false,
+    cosmetics: {},
+    lastDailyPassClaim: '',
+    iaa: {
+      day: '',
+      claims: { chum_refill: 0, pond_shield_ext: 0, daily_task_refresh: 0 },
+      pondShieldExt: 0,
+      dailyTaskRefresh: 0
+    }
+  };
+}
+function ensureEntitlements(p) {
+  if (!p) return p;
+  const src = (p.entitlements && typeof p.entitlements === 'object') ? p.entitlements : {};
+  const iaa = (src.iaa && typeof src.iaa === 'object') ? src.iaa : {};
+  const claims = (iaa.claims && typeof iaa.claims === 'object') ? iaa.claims : {};
+  p.entitlements = {
+    starterPack: !!src.starterPack,
+    monthlyPassUntil: Math.max(0, Number(src.monthlyPassUntil) || 0),
+    seasonPassS1: !!src.seasonPassS1,
+    cosmetics: { ...(src.cosmetics || {}) },
+    lastDailyPassClaim: String(src.lastDailyPassClaim || ''),
+    iaa: {
+      day: String(iaa.day || ''),
+      claims: {
+        chum_refill: Math.max(0, Number(claims.chum_refill) || 0),
+        pond_shield_ext: Math.max(0, Number(claims.pond_shield_ext) || 0),
+        daily_task_refresh: Math.max(0, Number(claims.daily_task_refresh) || 0)
+      },
+      pondShieldExt: Math.max(0, Number(iaa.pondShieldExt) || 0),
+      dailyTaskRefresh: Math.max(0, Number(iaa.dailyTaskRefresh) || 0)
+    }
+  };
+  p.aquariumPassSlots = activeBillingCapacityBonus(p);
+  return p;
+}
+export function activeBillingCapacityBonus(p = profile) {
+  const until = Number(p && p.entitlements && p.entitlements.monthlyPassUntil) || 0;
+  return until > Date.now() / 1000 ? MONTHLY_PASS_CAPACITY_BONUS : 0;
+}
 function economyMassKg(kg) {
   const mass = Math.max(0.15, Number(kg) || 0.15);
   return mass <= ECON_PIVOT_KG ? mass : ECON_PIVOT_KG + Math.pow(mass - ECON_PIVOT_KG, ECON_HEAVY_EXP);
@@ -135,6 +180,7 @@ function fresh() {
     lures: { minnow: true, softbait: true, jig: true }, lure: 'minnow',
     spots: { ditch: true, reservoir: true }, lastSpot: 'reservoir', lastMode: 'tai',
     aquarium: [], dead: [], dex: {}, achievements: {},
+    entitlements: freshEntitlements(),
     stats: { catches: 0, heipiao: 0, junk: 0, reviews: 0, blasts: 0, shiba: 0, giant: 0, lurker: 0, rank: 0, boughtSurge: 0, coldBlanks: 0, kept: 0 },
     tutorial: {}, settings: { lang: 'zh', quality: 'auto', sound: true, volume: 0.7, showHands: false, handsUserOptIn: false },
     // the reel's drag setting per method, as a share of the line's rating: set any time, so the
@@ -218,6 +264,7 @@ function load() {
       p.drag = { tai: 0.45, lure: 0.45, sea: 0.4, fly: 0.45, ice: 0.45, ...(p.drag || {}) };
       if (p.mealBuff && (!p.mealBuff.until || p.mealBuff.until <= Date.now())) p.mealBuff = null;
       sanitizeHandsSettings(p);
+      ensureEntitlements(p);
       grantRankGear(p);
       syncPetUnlocks(p);
       return isDev ? devPowers(p) : p;
@@ -317,6 +364,7 @@ export function setPlayMode(wantDev, { live = false } = {}) {
 export function exportCloudSave() {
   if (isDev) return null;
   const copy = JSON.parse(JSON.stringify(profile));
+  ensureEntitlements(copy);
   if (Array.isArray(copy.aquarium)) {
     for (const c of copy.aquarium) if (c && typeof c === 'object') delete c._keeping;
   }
@@ -336,6 +384,7 @@ export function applyCloudSave(rawObj, uid) {
   p.drag = { tai: 0.45, lure: 0.45, sea: 0.4, fly: 0.45, ice: 0.45, ...(p.drag || {}) };
   if (p.mealBuff && (!p.mealBuff.until || p.mealBuff.until <= Date.now())) p.mealBuff = null;
   sanitizeHandsSettings(p);
+  ensureEntitlements(p);
   grantRankGear(p);
   syncPetUnlocks(p);
   p.cloudUid = uid;
@@ -354,6 +403,7 @@ export function resetForAccount(uid) {
   f.rods = rodsInUse(f);
   f.settings = { ...profile.settings };
   sanitizeHandsSettings(f);
+  ensureEntitlements(f);
   f.cloudUid = uid;
   for (const k of Object.keys(profile)) delete profile[k];
   Object.assign(profile, f);
@@ -367,6 +417,7 @@ export function resetProfile() {
   if (!isDev) f.rods = rodsInUse(f);
   f.settings = { ...profile.settings };
   sanitizeHandsSettings(f);
+  ensureEntitlements(f);
   for (const k of Object.keys(profile)) delete profile[k];
   Object.assign(profile, f);
   save();

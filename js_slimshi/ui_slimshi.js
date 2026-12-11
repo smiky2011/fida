@@ -82,6 +82,7 @@ const ICON = {
   camera: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 8.5h3l1.5-2h7l1.5 2h3v10H4z"/><circle cx="12" cy="13" r="3.4"/></svg>',
   tasks: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4.5h6v2H9z"/><path d="M8.5 11l1.5 1.5 3-3M8.5 16.5l1.5 1.5 3-3"/><path d="M15 11h1.5M15 16.5h1.5"/></svg>',
   trophy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M7.5 4h9v5a4.5 4.5 0 0 1-9 0z"/><path d="M7.5 6H5a2.5 2.5 0 0 0 2.8 3M16.5 6H19a2.5 2.5 0 0 1-2.8 3"/><path d="M12 13.5V17M8.5 20h7M9.5 17h5v3h-5z"/></svg>',
+  arena: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 5l10 10"/><path d="M17 5L7 15"/><path d="M5.5 3.5l3 3"/><path d="M15.5 13.5l3 3"/><path d="M18.5 3.5l-3 3"/><path d="M8.5 13.5l-3 3"/></svg>',
   lantern: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3.5h6"/><path d="M10 5.5h4"/><path d="M8.2 7.5c0-1.1.9-2 2-2h3.6c1.1 0 2 .9 2 2v7.4c0 1.1-.9 2-2 2h-3.6c-1.1 0-2-.9-2-2z"/><path d="M8.6 9.5h6.8M8.6 12.2h6.8M8.6 14.9h6.8"/><path d="M12 17.1v3.4"/><path d="M10.2 20.5h3.6"/></svg>',
   float: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 2.5v6"/><path d="M12 8.5c2 0 2.6 3 2.6 5.5S13.5 19 12 19s-2.6-2.5-2.6-5S10 8.5 12 8.5z"/><path d="M12 19v3"/><path d="M3 12.5c2 1 4 1 6 0M15 12.5c2 1 4 1 6 0"/></svg>',
   map: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3.5 6.5l5-2 7 2 5-2v13l-5 2-7-2-5 2z"/><path d="M8.5 4.5v13M15.5 6.5v13"/></svg>',
@@ -780,6 +781,8 @@ export function createUI(game, engine) {
       h('div', { class: 'lang title-topbar' },
         h('button', { class: 'btn ghost top-pill', onclick: () => { initAudio(); sfx.click(); ui.closeModals && ui.closeModals(); ui.izakaya && ui.izakaya.openTrial(); } },
           h('span', { class: 'ico', html: ICON.lantern }), zh ? '🏮 深夜渔庄' : '🏮 Night Bistro'),
+        h('button', { class: 'btn ghost top-pill', onclick: () => { initAudio(); sfx.click(); ui.openArena && ui.openArena(); } },
+          h('span', { class: 'ico', html: ICON.arena }), zh ? '⚔️ 竞技房' : '⚔️ Arena'),
         h('button', { class: 'btn ghost top-pill', onclick: () => { initAudio(); sfx.click(); openControlModeModal(); } },
           h('span', { class: 'ico', html: CONTROL_MODE_ICON_SVG }), zh ? `🎮 ${controlModeBadge()}` : `🎮 ${controlModeBadge()}`),
         h('button', { class: 'btn ghost top-pill', onclick: () => { initAudio(); sfx.click(); ui.settings(); } },
@@ -995,6 +998,7 @@ export function createUI(game, engine) {
       skipBtn.classList.remove('is-visible');
       skipBtn.disabled = true;
       game.warmingCurtain = false;
+      curtain.classList.remove('on');
       game.preBakeYaw = null;
       const doneDesc = {
         headZh: '满帧就绪 · 步入钓位',
@@ -1007,9 +1011,6 @@ export function createUI(game, engine) {
         try { ctrl.finish(doneDesc.headZh, doneDesc.headEn); } catch (_) { /* ignore */ }
       }
       if (game.startWalkIn) game.startWalkIn(1.28);
-      setTimeout(() => {
-        if (runId === curtainRunSeq) curtain.classList.remove('on');
-      }, reason === 'skip' || reason === 'timeout' ? 40 : 120);
     };
 
     syncCurtainUI(curtainProg.value, curtainWarmDescriptor(zh, { sceneBuilt: false }));
@@ -1798,6 +1799,14 @@ export function createUI(game, engine) {
     run: () => { ui.closeModals && ui.closeModals(); ui.izakaya && ui.izakaya.open(); }
   });
   rail.add({ id: 'dex', group: 'grow', order: 20, icon: ICON.book, label: () => T().actions.dex, run: () => ui.dex() });
+  rail.add({
+    id: 'arena',
+    group: 'grow',
+    order: 22,
+    icon: ICON.arena,
+    label: () => (zhNow() ? '竞技房' : 'Arena'),
+    run: () => ui.openArena && ui.openArena()
+  });
   rail.add({
     id: 'photo',
     group: 'grow',
@@ -3682,7 +3691,8 @@ export function createUI(game, engine) {
               ['kbmouse', controlSchemeMetaSlimshi('kbmouse', lang).short],
               ['keyboard', controlSchemeMetaSlimshi('keyboard', lang).short],
               ['mouse', controlSchemeMetaSlimshi('mouse', lang).short],
-              ['touch', controlSchemeMetaSlimshi('touch', lang).short]
+              ['touch', controlSchemeMetaSlimshi('touch', lang).short],
+              ['gamepad', controlSchemeMetaSlimshi('gamepad', lang).short]
             ], selectedControlScheme(), (v) => {
               controlMode.setScheme(v);
               controlMode.update({ width: root.clientWidth || engine.width, height: root.clientHeight || engine.height });

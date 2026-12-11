@@ -806,12 +806,31 @@ export function createAquarium(engine) {
     if (_saltTankBuilt) return;
     _saltTankBuilt = true;
     const { kelpMat, kelpRibbonMat } = ensureSharedKelpMats();
+    
+    // Actinic Blue Accent Lighting
+    const actinicLight = new THREE.PointLight(0x0044ff, 4.5, 3.5);
+    actinicLight.position.set(0, TANK.y + 1.2, -0.3);
+    saltTankDecor.add(actinicLight);
+
     for (let i = 0; i < 13; i++) {
       const rk = buildRockMesh(160 + i, 2, i % 2 === 0 ? corallineRockMat : basaltRockMat, [0.15 + (i % 3) * 0.06, 0.11 + (i % 3) * 0.07, 0.12 + (i % 2) * 0.05]);
       rk.position.set(-1.72 + i * 0.285, TANK.y + 0.10, -0.42 + (i % 2) * 0.14);
       rk.rotation.y = i * 1.4;
       rk.castShadow = rk.receiveShadow = true;
       saltTankDecor.add(rk);
+      
+      // Add sea anemone and giant clam accents
+      if (i % 3 === 0) {
+        const ane = buildDecalPlane(anemoneMat, 0.25);
+        ane.position.set(-1.72 + i * 0.285, TANK.y + 0.2, -0.42 + (i % 2) * 0.14);
+        saltTankDecor.add(ane);
+      }
+      if (i % 5 === 2) {
+        const clam = buildDecalPlane(clamMat, 0.15);
+        clam.position.set(-1.72 + i * 0.285 + 0.08, TANK.y + 0.16, -0.42 + (i % 2) * 0.14 + 0.05);
+        clam.rotation.z = Math.random() * Math.PI;
+        saltTankDecor.add(clam);
+      }
     }
     const tankCorals = [
       [-1.56, -0.38, 0xe86b7e, 0xffb3c1, 1.24],
@@ -826,7 +845,23 @@ export function createAquarium(engine) {
       const cr = buildCoralCluster(20 + idx, c1, c2, sc, attachCaustics);
       cr.position.set(cx, TANK.y + 0.10, cz);
       saltTankDecor.add(cr);
+      
+      // Tiered table acropora effect: squash vertically and scale out
+      if (idx % 2 === 1) {
+        const tableCr = buildCoralCluster(30 + idx, c1, c2, sc * 1.5, attachCaustics);
+        tableCr.scale.set(1.5, 0.3, 1.5);
+        tableCr.position.set(cx, TANK.y + 0.25, cz);
+        saltTankDecor.add(tableCr);
+      }
     });
+
+    [ -1.3, -0.3, 0.8, 1.3 ].forEach((x, i) => {
+        const fan = buildFanPlane(0.5);
+        fan.position.set(x, TANK.y + 0.05, -0.5);
+        fan.rotation.y = Math.PI * 0.1 * (i % 2 === 0 ? 1 : -1);
+        saltTankDecor.add(fan);
+    });
+
     const kelpClump = bladeClump({ seed: 29, blades: 16, radius: 0.10, hMin: 0.28, hMax: 0.62, wBase: 0.022, lean: 0.32, segs: 6, green: [0.13, 0.38, 0.26], tip: [0.46, 0.58, 0.18], dryShare: 0 });
     saltTankDecor.add(scatterInstances(kelpClump, kelpMat.mat, kelpMat.depth, [
       { x: -1.82, y: TANK.y + 0.05, z: -0.46, s: 1.28 },
@@ -834,17 +869,6 @@ export function createAquarium(engine) {
       { x: 0.84, y: TANK.y + 0.05, z: -0.46, s: 1.14 },
       { x: 1.82, y: TANK.y + 0.05, z: -0.40, s: 1.32 }
     ]));
-    [
-      { x: -1.72, y: TANK.y + 0.05, z: -0.44, s: 1.02, seed: 31 },
-      { x: -0.78, y: TANK.y + 0.05, z: -0.46, s: 0.88, seed: 37 },
-      { x: 0.82, y: TANK.y + 0.05, z: -0.45, s: 0.96, seed: 43 },
-      { x: 1.74, y: TANK.y + 0.05, z: -0.40, s: 1.05, seed: 49 }
-    ].forEach((cfg) => {
-      const ribbonPatch = buildKelpRibbonCluster(cfg.seed, 4, kelpRibbonMat, 1.0);
-      ribbonPatch.position.set(cfg.x, cfg.y, cfg.z);
-      ribbonPatch.scale.setScalar(cfg.s);
-      saltTankDecor.add(ribbonPatch);
-    });
   }
 
   // Animated Refractive Caustics Light Projection Overlay + Oceanarium Volumetric Light Curtain
@@ -1562,10 +1586,57 @@ export function createAquarium(engine) {
   saltPondDecor.visible = false;
   pondGroup.add(saltPondDecor);
   let _saltPondBuilt = false;
+
+  // Lightweight procedural reef decals avoid pack-time hard dependencies on optional cutout atlases.
+  const clamMat = new THREE.MeshBasicMaterial({ color: 0x7fdcff, transparent: true, opacity: 0.84, alphaTest: 0.02, side: THREE.DoubleSide });
+  const fanMat = new THREE.MeshBasicMaterial({ color: 0xc974ff, transparent: true, opacity: 0.72, alphaTest: 0.02, side: THREE.DoubleSide });
+  const anemoneMat = new THREE.MeshBasicMaterial({ color: 0xff92bf, transparent: true, opacity: 0.82, alphaTest: 0.02, side: THREE.DoubleSide });
+  anemoneMat.onBeforeCompile = (sh) => {
+    sh.uniforms.uAqTime = { value: 0 };
+    sh.vertexShader = `uniform float uAqTime;\n` + sh.vertexShader;
+    sh.vertexShader = sh.vertexShader.replace(
+      '#include <begin_vertex>',
+      `vec3 transformed = vec3(position);
+       float sway = sin(uAqTime * 1.5 + transformed.x * 5.0) * uv.y * 0.15;
+       transformed.x += sway;`
+    );
+    aq._animMats.push(sh);
+  };
+  fanMat.onBeforeCompile = (sh) => {
+    sh.uniforms.uAqTime = { value: 0 };
+    sh.vertexShader = `uniform float uAqTime;\n` + sh.vertexShader;
+    sh.vertexShader = sh.vertexShader.replace(
+      '#include <begin_vertex>',
+      `vec3 transformed = vec3(position);
+       float sway = sin(uAqTime * 0.8 + transformed.x * 2.0) * uv.y * 0.05;
+       transformed.x += sway;`
+    );
+    aq._animMats.push(sh);
+  };
+
+  function buildDecalPlane(mat, s) {
+    const p = new THREE.Mesh(new THREE.CircleGeometry(s * 0.5, 18), mat);
+    p.rotation.x = -Math.PI / 2;
+    return p;
+  }
+  function buildFanPlane(s) {
+    const p = new THREE.Mesh(new THREE.CircleGeometry(s * 0.55, 20, -Math.PI * 0.56, Math.PI * 1.12), fanMat);
+    p.position.y = s * 0.45;
+    return p;
+  }
+
   function ensureSaltPondDecor() {
     if (_saltPondBuilt) return;
     _saltPondBuilt = true;
     const { kelpMat, kelpRibbonMat } = ensureSharedKelpMats();
+    
+    // Add sea-foam surf rings near the edge
+    const foamMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.15, side: THREE.DoubleSide, depthWrite: false });
+    const foamRing = new THREE.Mesh(new THREE.RingGeometry(POND.rx - 0.2, POND.rx + 0.05, 48), foamMat);
+    foamRing.rotation.x = -Math.PI / 2;
+    foamRing.position.y = POND.yTop - 0.025;
+    saltPondDecor.add(foamRing);
+
     for (let i = 0; i < 22; i++) {
       const a = (i / 22) * Math.PI * 2;
       if (a > 0.24 && a < 1.16) continue;
@@ -1575,6 +1646,14 @@ export function createAquarium(engine) {
       rk.rotation.set((i % 3) * 0.08, a + i * 0.9, 0);
       rk.castShadow = rk.receiveShadow = true;
       saltPondDecor.add(rk);
+      
+      // Giant clams and sea stars on rocks
+      if (i % 4 === 1) {
+        const clam = buildDecalPlane(clamMat, 0.18);
+        clam.position.set(Math.cos(a) * (POND.rx + 0.05), POND.yTop + 0.15, Math.sin(a) * (POND.rz + 0.05));
+        clam.rotation.z = Math.random() * Math.PI;
+        saltPondDecor.add(clam);
+      }
     }
 
     const bedY = POND.yTop - POND.depth;
@@ -1593,37 +1672,32 @@ export function createAquarium(engine) {
       baseRock.receiveShadow = true;
       saltPondDecor.add(baseRock);
 
-      const coral = buildCoralCluster(40 + idx, c1, c2, 0.85 * sc, attachCaustics);
+      // Pink/Violet Acropora corals instead of random colors
+      const coralColor = idx % 2 === 0 ? 0xff77aa : 0xcc66ff;
+      const coralLight = idx % 2 === 0 ? 0xffbbcc : 0xeebbff;
+      const coral = buildCoralCluster(40 + idx, coralColor, coralLight, 0.85 * sc, attachCaustics);
       coral.position.set(rx, bedY + 0.04, rz);
       saltPondDecor.add(coral);
-    });
-
-    const pondKelpClump = bladeClump({ seed: 47, blades: 18, radius: 0.12, hMin: 0.24, hMax: 0.50, wBase: 0.024, lean: 0.34, segs: 6, green: [0.12, 0.36, 0.28], tip: [0.44, 0.56, 0.18], dryShare: 0 });
-    saltPondDecor.add(scatterInstances(pondKelpClump, kelpMat.mat, kelpMat.depth, [
-      { x: -2.02, y: bedY + 0.02, z: -0.64, s: 1.18 },
-      { x: -1.02, y: bedY + 0.02, z: -1.16, s: 1.08 },
-      { x: 0.14, y: bedY + 0.02, z: -1.24, s: 1.22 },
-      { x: 1.42, y: bedY + 0.02, z: -0.88, s: 1.08 },
-      { x: -1.78, y: bedY + 0.02, z: 0.68, s: 1.02 }
-    ]));
-    [
-      { x: -2.04, y: bedY + 0.02, z: -0.66, s: 0.96, seed: 53 },
-      { x: 0.14, y: bedY + 0.02, z: -1.26, s: 1.04, seed: 59 },
-      { x: -1.78, y: bedY + 0.02, z: 0.66, s: 0.88, seed: 61 }
-    ].forEach((cfg) => {
-      const ribbonPatch = buildKelpRibbonCluster(cfg.seed, 4, kelpRibbonMat, 0.9);
-      ribbonPatch.position.set(cfg.x, cfg.y, cfg.z);
-      ribbonPatch.scale.setScalar(cfg.s);
-      saltPondDecor.add(ribbonPatch);
+      
+      if (idx % 2 === 0) {
+        const ane = buildDecalPlane(anemoneMat, 0.3);
+        ane.position.set(rx + 0.1, bedY + 0.06, rz + 0.1);
+        saltPondDecor.add(ane);
+      }
     });
 
     const beaconGroup = new THREE.Group();
     beaconGroup.position.set(-2.76, POND.yTop + 0.06, -1.66);
     const bBase = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 0.48, 7), basaltRockMat);
     bBase.position.y = 0.24;
-    const bLamp = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.10, 0.22, 8), new THREE.MeshBasicMaterial({ color: 0xaee6ff }));
+    // Warm brass nautical pier lantern
+    const bLamp = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.10, 0.22, 8), new THREE.MeshBasicMaterial({ color: 0xffd27f }));
     bLamp.position.y = 0.58;
-    const bCap = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.14, 7), basaltRockMat);
+    const lampLight = new THREE.PointLight(0xffa500, 1.5, 3.0);
+    lampLight.position.set(0, 0.58, 0);
+    beaconGroup.add(lampLight);
+    
+    const bCap = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.14, 7), new THREE.MeshStandardMaterial({ color: 0xb5a642, metalness: 0.8, roughness: 0.3 })); // Brass
     bCap.position.y = 0.75;
     beaconGroup.add(bBase, bLamp, bCap);
     saltPondDecor.add(beaconGroup);
@@ -2001,7 +2075,7 @@ export function createAquarium(engine) {
     }
   }
 
-  const aq = {
+  const aq = { _animMats: [],
     scene, camera, sceneMode: 'tank', waterType: 'fresh',
     fish: [], allItems: [], shiba: null, focused: null, champion: null, masterBadge: null,
     yaw: 0.12, pitch: 0.12, dist: 3.9, t: 0, _waterLocked: false

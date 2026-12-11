@@ -9,8 +9,8 @@
        run: () => openWealthHub({ ui, game, initialTab: 'all' }) });
 */
 
-import { TOPUPS, SPOTS, RANKS } from './content_slimshi.js';
-import { profile, save, sellValue, sellDeadAll, buySpot, spotOpen } from './profile_slimshi.js';
+import { SPOTS, RANKS } from './content_slimshi.js';
+import { activeBillingCapacityBonus, profile, save, sellValue, sellDeadAll, buySpot, spotOpen } from './profile_slimshi.js';
 import { sfx } from './audio_slimshi.js';
 
 const STYLE_ID = 'fida-wealthhub-slimshi-style';
@@ -23,6 +23,114 @@ const CHUM_PACKS = [
   { n: 10, coins: 1500 },
   { n: 50, coins: 7000 }
 ];
+
+const CLIENT_BOUTIQUE_SKUS = [
+  {
+    sku: 'starter_pack_v1',
+    kind: 'starter',
+    icon: '🎁',
+    heroZh: '🎁 ¥6 / $0.99 首充破冰纪念包',
+    heroEn: '🎁 $0.99 First Cast Starter Pack',
+    titleZh: '首充破冰纪念礼',
+    titleEn: 'First Cast Memorial Pack',
+    descZh: '永久身份纪念 + 萌宠斗笠 + 纪念涂装 + 金印框 + 窝料与铜钱启动礼。',
+    descEn: 'Permanent founder identity pack with pet hat, rod skin, frame, chum and coins.',
+    bulletsZh: ['院主金章', '柴犬竹斗笠', '竹韵鎏金纪念涂装', '宣纸金印框', '窝料 +15', '铜钱 +38,000'],
+    bulletsEn: ['Estate Gold Seal title', 'Shiba bamboo hat', 'Bamboo Gilt rod skin', 'Gold gyotaku frame', 'Chum +15', 'Coins +38,000'],
+    priceZh: '¥6',
+    priceEn: '$0.99'
+  },
+  {
+    sku: 'monthly_pass_30d',
+    kind: 'pass',
+    icon: '🌙',
+    heroZh: '🌙 江南渔隐月卡（30天）',
+    heroEn: '🌙 Jiangnan Monthly Pass (30d)',
+    titleZh: '江南渔隐月卡 · 30天',
+    titleEn: 'Jiangnan Angler Monthly Pass · 30 Days',
+    descZh: '可叠加续时，立得窝料，并开放每日一键领补给。',
+    descEn: 'Stacks cleanly, grants instant chum, and unlocks a daily one-tap claim.',
+    bulletsZh: ['月卡有效期 +30 天', '鱼塘 / 巨缸容量 +12', '立得窝料 +20', '每日领：窝料 x5 + 铜钱 6,000'],
+    bulletsEn: ['+30 days pass time', '+12 pond / tank capacity', 'Instant chum +20', 'Daily claim: chum x5 + 6,000 coins'],
+    priceZh: '¥30',
+    priceEn: '$4.99'
+  },
+  {
+    sku: 'season_pass_s1',
+    kind: 'season',
+    icon: '📔',
+    heroZh: '📔 四季垂钓手账 Pass',
+    heroEn: '📔 Four Seasons Angler Pass',
+    titleZh: '四季垂钓手账 Pass',
+    titleEn: 'Four Seasons Angler Pass',
+    descZh: '赛季收藏徽记、樱雪庭院与夜光翠玉拖尾。',
+    descEn: 'Season collector badge, Sakura courtyard, and noctilucent jade trail.',
+    bulletsZh: ['赛季收藏徽记', '樱雪庭院主题', '夜光翠玉拖尾', '窝料 +30'],
+    bulletsEn: ['Season collector badge', 'Sakura courtyard theme', 'Noctilucent jade trail', 'Chum +30'],
+    priceZh: '¥45',
+    priceEn: '$6.99'
+  },
+  {
+    sku: 'cosmetic_pet_wardrobe',
+    kind: 'cosmetic',
+    icon: '🐾',
+    heroZh: '🐾 六萌宠斗笠铃铛礼盒',
+    heroEn: '🐾 Festive Pet Wardrobe',
+    titleZh: '六萌宠斗笠铃铛礼盒',
+    titleEn: 'Six-Pet Hat & Bell Wardrobe',
+    descZh: '全 6 只萌宠同步解锁节庆斗笠与铃铛造型。',
+    descEn: 'Festive hats and bells for all six pondside companions.',
+    bulletsZh: ['6 只萌宠统一节庆外观', '斗笠与铃铛礼盒', '窝料 +10'],
+    bulletsEn: ['Festive wardrobe for all 6 pets', 'Bamboo hats and bells', 'Chum +10'],
+    priceZh: '¥18',
+    priceEn: '$2.99'
+  },
+  {
+    sku: 'cosmetic_courtyard_lotus',
+    kind: 'cosmetic',
+    icon: '🎨',
+    heroZh: '🎨 江南荷风庭院与金印包',
+    heroEn: '🎨 Lotus Courtyard & Seal Pack',
+    titleZh: '江南荷风庭院与金印包',
+    titleEn: 'Lotus Courtyard & Gold Seal Pack',
+    descZh: '荷风灯影庭院主题、鱼拓博物馆金印与轻补给。',
+    descEn: 'Lotus lantern courtyard theme, museum seal and a light supply bonus.',
+    bulletsZh: ['荷风灯影庭院主题', '鱼拓博物馆金印', '窝料 +12'],
+    bulletsEn: ['Lotus lantern courtyard theme', 'Gyotaku museum seal', 'Chum +12'],
+    priceZh: '¥28',
+    priceEn: '$3.99'
+  }
+];
+
+const CLIENT_IAA_META = {
+  chum_refill: {
+    icon: '🎬',
+    titleZh: '免费窝料补给',
+    titleEn: 'Free Chum Refill',
+    descZh: '观看自愿激励内容后，领取当日补给窝料。',
+    descEn: 'Claim extra chum after an optional rewarded ad or callback.',
+    rewardZh: '窝料 +4',
+    rewardEn: 'Chum +4'
+  },
+  pond_shield_ext: {
+    icon: '🛡️',
+    titleZh: '护塘延时券',
+    titleEn: 'Pond Shield Extension',
+    descZh: '为后续广告 SDK 预留的护塘补给槽位。',
+    descEn: 'Future rewarded slot for extending pond-side protection utilities.',
+    rewardZh: '护塘补给 +1',
+    rewardEn: 'Pond shield credit +1'
+  },
+  daily_task_refresh: {
+    icon: '🔁',
+    titleZh: '每日任务刷新券',
+    titleEn: 'Daily Task Refresh',
+    descZh: '为后续微信 / 抖音 / CrazyGames 激励回调预留。',
+    descEn: 'Reserved for future rewarded refresh callbacks on portal platforms.',
+    rewardZh: '刷新券 +1',
+    rewardEn: 'Refresh credit +1'
+  }
+};
 
 const TOPUP_META = {
   6: {
@@ -75,6 +183,13 @@ function Z(zh, en, p = profile) {
   return zhNow(p) ? zh : en;
 }
 
+function isSilentBillingCatalogFallback(r) {
+  const msg = String((r && r.msg) || '').trim().toLowerCase();
+  return Number(r && r.status) === 404
+    || msg === 'no such endpoint.'
+    || msg.includes('no such endpoint');
+}
+
 function fmtCoins(n, p = profile) {
   const v = Math.round(Number(n) || 0);
   return v.toLocaleString(zhNow(p) ? 'zh-CN' : 'en-US');
@@ -107,6 +222,90 @@ function deadValuation(p = profile) {
     coins += sellValue({ ...c, kind: 'dead' }) || 0;
   }
   return { coins, count: list.length };
+}
+
+function freshEntitlementsClient() {
+  return {
+    starterPack: false,
+    monthlyPassUntil: 0,
+    seasonPassS1: false,
+    cosmetics: {},
+    lastDailyPassClaim: '',
+    iaa: {
+      day: '',
+      claims: { chum_refill: 0, pond_shield_ext: 0, daily_task_refresh: 0 },
+      pondShieldExt: 0,
+      dailyTaskRefresh: 0
+    }
+  };
+}
+
+function mergedEntitlementsClient(src) {
+  const base = freshEntitlementsClient();
+  const raw = (src && typeof src === 'object') ? src : {};
+  const iaa = (raw.iaa && typeof raw.iaa === 'object') ? raw.iaa : {};
+  const claims = (iaa.claims && typeof iaa.claims === 'object') ? iaa.claims : {};
+  return {
+    starterPack: !!raw.starterPack,
+    monthlyPassUntil: Math.max(0, Number(raw.monthlyPassUntil) || 0),
+    seasonPassS1: !!raw.seasonPassS1,
+    cosmetics: { ...(raw.cosmetics || {}) },
+    lastDailyPassClaim: String(raw.lastDailyPassClaim || ''),
+    iaa: {
+      day: String(iaa.day || ''),
+      claims: {
+        chum_refill: Math.max(0, Number(claims.chum_refill) || 0),
+        pond_shield_ext: Math.max(0, Number(claims.pond_shield_ext) || 0),
+        daily_task_refresh: Math.max(0, Number(claims.daily_task_refresh) || 0)
+      },
+      pondShieldExt: Math.max(0, Number(iaa.pondShieldExt) || 0),
+      dailyTaskRefresh: Math.max(0, Number(iaa.dailyTaskRefresh) || 0)
+    }
+  };
+}
+
+function clientCatalogState() {
+  const ent = mergedEntitlementsClient(profile.entitlements);
+  const activeUntil = Math.max(0, Number(ent.monthlyPassUntil) || 0);
+  return {
+    ok: true,
+    mode: 'sandbox',
+    provider: 'sandbox',
+    live: false,
+    badgeZh: '🧪 演示沙盒模式 · 免付真钱直接体验权益发货',
+    badgeEn: '🧪 Sandbox demo mode · preview delivery without real-money payment',
+    signedIn: false,
+    catalog: CLIENT_BOUTIQUE_SKUS.map((spec) => ({
+      sku: spec.sku,
+      kind: spec.kind,
+      heroZh: spec.heroZh,
+      heroEn: spec.heroEn,
+      titleZh: spec.titleZh,
+      titleEn: spec.titleEn,
+      descZh: spec.descZh,
+      descEn: spec.descEn,
+      bulletsZh: spec.bulletsZh,
+      bulletsEn: spec.bulletsEn,
+      activeUntil: spec.sku === 'monthly_pass_30d' ? activeUntil : 0,
+      active: spec.sku === 'monthly_pass_30d' ? activeUntil > Date.now() / 1000 : false,
+      owned: spec.sku === 'starter_pack_v1' ? ent.starterPack
+        : spec.sku === 'season_pass_s1' ? ent.seasonPassS1
+        : spec.sku === 'monthly_pass_30d' ? activeUntil > Date.now() / 1000
+        : false
+    })),
+    entitlements: ent,
+    dailyClaim: {
+      active: activeUntil > Date.now() / 1000,
+      claimedToday: !!ent.lastDailyPassClaim,
+      claimDay: ent.lastDailyPassClaim,
+      reward: { coins: 6000, chum: 5 }
+    },
+    iaa: {
+      today: '',
+      claims: { chum_refill: 0, pond_shield_ext: 0, daily_task_refresh: 0 },
+      limits: { chum_refill: 3, pond_shield_ext: 2, daily_task_refresh: 2 }
+    }
+  };
 }
 
 function claimableQuests(ui) {
@@ -376,10 +575,80 @@ function ensureWealthStyles() {
       margin:0;padding:12px;border-radius:14px;background:var(--sl-wash,#e5effa);
       font-size:13px;color:var(--ink-2,#244562);line-height:1.5;
     }
+    #wealth-hub-slimshi .wh-billing-badge{
+      display:inline-flex;align-items:center;gap:6px;align-self:flex-start;
+      padding:7px 12px;border-radius:999px;
+      background:linear-gradient(180deg,#f8fbff,#e6f0fb);
+      color:#244562;font-size:12px;font-weight:650;
+      box-shadow:0 1px 0 rgba(255,255,255,.92) inset;
+    }
+    #wealth-hub-slimshi .wh-boutique{
+      display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;
+    }
+    #wealth-hub-slimshi .wh-store{
+      min-width:0;padding:14px;border-radius:20px;
+      background:linear-gradient(180deg,#fffefb,#fff7ea);
+      box-shadow:0 12px 28px -16px rgba(90,60,8,.18);
+      display:flex;flex-direction:column;gap:10px;
+      border:1px solid rgba(204,166,102,.18);
+    }
+    #wealth-hub-slimshi .wh-store.vip{
+      background:linear-gradient(160deg,#fffdf7 0%,#f7ecd5 56%,#f3ddb1 120%);
+    }
+    #wealth-hub-slimshi .wh-store-head{
+      display:flex;gap:10px;align-items:flex-start;justify-content:space-between;
+    }
+    #wealth-hub-slimshi .wh-store-title{
+      margin:0;font-size:15px;font-weight:700;line-height:1.35;
+    }
+    #wealth-hub-slimshi .wh-store-price{
+      flex:0 0 auto;min-width:88px;padding:8px 10px;border-radius:14px;
+      background:rgba(255,255,255,.8);text-align:right;
+      color:#6e4206;font-weight:700;font-size:13px;
+      box-shadow:0 1px 0 rgba(255,255,255,.92) inset;
+    }
+    #wealth-hub-slimshi .wh-store-price small{
+      display:block;font-size:11px;color:#7a6244;font-weight:600;
+    }
+    #wealth-hub-slimshi .wh-store-desc{
+      margin:0;font-size:12.5px;line-height:1.55;color:var(--ink-2,#244562);
+    }
+    #wealth-hub-slimshi .wh-store-list{
+      margin:0;padding-left:18px;display:grid;gap:4px;
+      font-size:12.5px;color:var(--ink-2,#244562);line-height:1.45;
+    }
+    #wealth-hub-slimshi .wh-store-meta{
+      display:flex;flex-wrap:wrap;gap:6px;
+    }
+    #wealth-hub-slimshi .wh-note{
+      margin:0;font-size:12px;line-height:1.5;color:var(--ink-3,#385b7a);
+    }
+    #wealth-hub-slimshi .wh-inline-note{
+      display:flex;flex-wrap:wrap;gap:8px;align-items:center;
+    }
+    #wealth-hub-slimshi .wh-mini-grid{
+      display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;
+    }
+    #wealth-hub-slimshi .wh-mini-card{
+      min-width:0;padding:12px;border-radius:18px;background:#fff;
+      box-shadow:0 8px 22px -12px rgba(20,42,64,.14);
+      display:flex;flex-direction:column;gap:8px;
+    }
+    #wealth-hub-slimshi .wh-mini-card b{
+      font-size:13.5px;color:var(--ink,#13283b);
+    }
+    #wealth-hub-slimshi .wh-mini-card p{
+      margin:0;font-size:12px;line-height:1.5;color:var(--ink-2,#244562);
+    }
+    #wealth-hub-slimshi .wh-mini-card small{
+      font-size:11.5px;color:var(--ink-3,#385b7a);
+    }
     @media (max-width: 640px){
       #wealth-hub-slimshi .wh-banner,
       #wealth-hub-slimshi .wh-topups,
-      #wealth-hub-slimshi .wh-grid{grid-template-columns:1fr;}
+      #wealth-hub-slimshi .wh-grid,
+      #wealth-hub-slimshi .wh-boutique,
+      #wealth-hub-slimshi .wh-mini-grid{grid-template-columns:1fr;}
       #wealth-hub-slimshi .wh-tabs{border-radius:16px;}
       #wealth-hub-slimshi .wh-tab{flex:1 1 calc(50% - 6px);white-space:normal;}
     }
@@ -426,6 +695,8 @@ export function openWealthHub({ ui, game, initialTab = 'earn' } = {}) {
   let lastCoins = Number(profile.coins) || 0;
   let bodyHost = null;
   let tabSync = () => {};
+  const socialApi = game && game.social && typeof game.social.api === 'function' ? game.social.api : null;
+  const boutique = { loading: true, data: clientCatalogState(), err: '', busy: '' };
 
   const refreshBanner = (animateCoins) => {
     const pond = pondValuation();
@@ -536,6 +807,163 @@ export function openWealthHub({ ui, game, initialTab = 'earn' } = {}) {
     try { if (typeof fn === 'function') fn(); } catch (_) { /* destination optional */ }
   }
 
+  function signedIn() {
+    return !!(game && game.social && game.social.user);
+  }
+
+  function openSignIn() {
+    if (game && game.social && typeof game.social.open === 'function') {
+      playClick();
+      closeRef();
+      game.social.open('me');
+      return true;
+    }
+    return false;
+  }
+
+  function boutiqueData() {
+    return boutique.data || clientCatalogState();
+  }
+
+  function applyBillingPatch(profilePatch, entitlements) {
+    if (profilePatch && typeof profilePatch === 'object') {
+      if (Number.isFinite(Number(profilePatch.coins))) profile.coins = Math.max(0, Number(profilePatch.coins) || 0);
+      if (Number.isFinite(Number(profilePatch.chum))) profile.chum = Math.max(0, Number(profilePatch.chum) || 0);
+      if (Number.isFinite(Number(profilePatch.saveRev))) profile.saveRev = Number(profilePatch.saveRev) || 0;
+      if (Number.isFinite(Number(profilePatch.savedAt))) profile.savedAt = Number(profilePatch.savedAt) || 0;
+    }
+    if (entitlements && typeof entitlements === 'object') {
+      profile.entitlements = mergedEntitlementsClient(entitlements);
+      profile.aquariumPassSlots = activeBillingCapacityBonus(profile);
+    }
+    afterMoney({ animate: true });
+  }
+
+  async function loadBoutique() {
+    boutique.loading = true;
+    boutique.err = '';
+    if (typeof paintBody === 'function') paintBody();
+    if (!socialApi) {
+      boutique.data = clientCatalogState();
+      boutique.loading = false;
+      if (typeof paintBody === 'function') paintBody();
+      return;
+    }
+    const r = await socialApi('billing_catalog', {}, { timeout: 9000, retries: 1, allowOfflineProbe: true });
+    if (r && r.ok && r.data) {
+      boutique.data = r.data;
+      boutique.err = '';
+    } else {
+      boutique.data = clientCatalogState();
+      boutique.err = isSilentBillingCatalogFallback(r)
+        ? ''
+        : Z('云端商店暂未连通，当前显示本地演示目录。', 'Cloud boutique unavailable; showing local demo catalog.');
+    }
+    boutique.loading = false;
+    if (typeof paintBody === 'function') paintBody();
+  }
+
+  function guestPreview(spec) {
+    playClick();
+    toast(ui,
+      `当前为游客 / 离线预览：${spec.titleZh} 仅展示权益结构。登录账号后即可走云端订单与发货闭环。`,
+      `Guest / offline preview: ${spec.titleEn} is shown as a safe preview. Sign in for cloud orders and delivery.`);
+  }
+
+  async function purchaseSku(spec) {
+    if (!spec || boutique.busy) return;
+    if (!signedIn()) {
+      guestPreview(spec);
+      openSignIn();
+      return;
+    }
+    if (!socialApi) {
+      toast(ui, '当前环境无法连接计费接口。', 'Billing API is unavailable right now.', 'bad');
+      return;
+    }
+    boutique.busy = spec.sku;
+    paintBody();
+    const createRes = await socialApi('order_create', {
+      sku: spec.sku,
+      client_channel: 'wealthhub',
+      idempotency_key: `wealthhub_${spec.sku}_${Date.now()}`
+    }, { timeout: 12000, retries: 1 });
+    if (!createRes || !createRes.ok) {
+      boutique.busy = '';
+      paintBody();
+      toast(ui, (createRes && createRes.msg) || Z('下单失败，请稍后重试。', 'Could not create the order.'), (createRes && createRes.msg) || 'Could not create the order.', 'bad');
+      return;
+    }
+    const data = createRes.data || {};
+    if (data.mode === 'sandbox') {
+      const finishRes = await socialApi('order_complete_sandbox', {
+        order_id: data.order && data.order.orderId
+      }, { timeout: 12000, retries: 1 });
+      boutique.busy = '';
+      if (!finishRes || !finishRes.ok) {
+        paintBody();
+        toast(ui, (finishRes && finishRes.msg) || Z('沙盒发货失败。', 'Sandbox fulfillment failed.'), (finishRes && finishRes.msg) || 'Sandbox fulfillment failed.', 'bad');
+        return;
+      }
+      applyBillingPatch(finishRes.data && finishRes.data.profile, finishRes.data && finishRes.data.entitlements);
+      await loadBoutique();
+      playCoin();
+      toast(ui, `已完成「${spec.titleZh}」沙盒发货。`, `Delivered ${spec.titleEn} in sandbox mode.`);
+      return;
+    }
+    boutique.busy = '';
+    paintBody();
+    const checkoutUrl = data.checkoutUrl;
+    if (checkoutUrl) {
+      try { window.open(checkoutUrl, '_blank', 'noopener'); } catch (_) { /* popup may be blocked */ }
+    }
+    await loadBoutique();
+    toast(ui, Z('已跳转到安全加密收银台，请完成支付后回到游戏。', 'Opened the secure checkout. Return after payment completes.'));
+  }
+
+  async function claimDailyPass() {
+    if (!signedIn()) {
+      openSignIn();
+      return;
+    }
+    if (boutique.busy) return;
+    boutique.busy = 'daily';
+    paintBody();
+    const r = await socialApi('billing_claim_daily', {}, { timeout: 9000, retries: 1 });
+    boutique.busy = '';
+    if (!r || !r.ok) {
+      paintBody();
+      toast(ui, (r && r.msg) || Z('今日月卡补给领取失败。', 'Could not claim the daily pass reward.'), (r && r.msg) || 'Could not claim the daily pass reward.', 'bad');
+      return;
+    }
+    applyBillingPatch(r.data && r.data.profile, r.data && r.data.entitlements);
+    await loadBoutique();
+    playCoin();
+    toast(ui, '月卡每日补给已领取：窝料 x5 + 铜钱 6,000。', 'Daily pass claimed: chum x5 + 6,000 coins.');
+  }
+
+  async function claimIaa(slot) {
+    if (!signedIn()) {
+      guestPreview(CLIENT_IAA_META[slot] || { titleZh: '激励补给', titleEn: 'rewarded supply' });
+      openSignIn();
+      return;
+    }
+    if (boutique.busy) return;
+    boutique.busy = slot;
+    paintBody();
+    const r = await socialApi('iaa_reward_claim', { slot }, { timeout: 9000, retries: 1 });
+    boutique.busy = '';
+    if (!r || !r.ok) {
+      paintBody();
+      toast(ui, (r && r.msg) || Z('激励补给领取失败。', 'Could not claim the rewarded supply.'), (r && r.msg) || 'Could not claim the rewarded supply.', 'bad');
+      return;
+    }
+    applyBillingPatch(r.data && r.data.profile, r.data && r.data.entitlements);
+    await loadBoutique();
+    playCoin();
+    toast(ui, Z('激励补给已入账。', 'Rewarded supply delivered.'));
+  }
+
   function paintBody() {
     if (!bodyHost) return;
     bodyHost.innerHTML = '';
@@ -546,19 +974,71 @@ export function openWealthHub({ ui, game, initialTab = 'earn' } = {}) {
   }
 
   function renderTopup() {
-    const packs = (Array.isArray(TOPUPS) ? TOPUPS : []).map((tp) => {
-      const meta = TOPUP_META[tp.yuan] || { tagZh: '金币补给', tagEn: 'Coin pack', blurbZh: '', blurbEn: '', hot: false, crown: false };
-      return h('button', {
-        type: 'button',
-        class: `wh-pack${meta.hot ? ' hot' : ''}${meta.crown ? ' crown' : ''}`,
-        onclick: () => creditTopup(tp)
-      },
-        meta.hot ? h('span', { class: 'wh-ribbon' }, Z('🔥 热门', '🔥 Hot')) : null,
-        meta.crown ? h('span', { class: 'wh-ribbon gold' }, Z('👑 最超值', '👑 Best value')) : null,
-        h('span', { class: 'wh-yuan' }, `¥${tp.yuan}`),
-        h('span', { class: 'wh-gain' }, `+${fmtCoins(tp.coins)} ${Z('金币', 'coins')}`),
-        h('span', { class: 'wh-tag' }, Z(meta.tagZh, meta.tagEn)),
-        h('span', { class: 'wh-blurb' }, Z(meta.blurbZh, meta.blurbEn)));
+    const data = boutiqueData();
+    const ent = mergedEntitlementsClient(data.entitlements || profile.entitlements);
+    const monthlyActive = (Number(ent.monthlyPassUntil) || 0) > Date.now() / 1000;
+    const capacityBonus = Number(ent.capacityBonus) || activeBillingCapacityBonus(profile);
+    const signed = signedIn();
+    const catBySku = Object.fromEntries((Array.isArray(data.catalog) ? data.catalog : []).map((x) => [x.sku, x]));
+    const boutiqueCards = CLIENT_BOUTIQUE_SKUS.map((spec) => {
+      const live = catBySku[spec.sku] || {};
+      const active = spec.sku === 'monthly_pass_30d' ? !!live.active : !!live.owned;
+      const busy = boutique.busy === spec.sku;
+      const activeUntil = Number(live.activeUntil || ent.monthlyPassUntil || 0);
+      const statusBadge = spec.sku === 'monthly_pass_30d'
+        ? (active
+            ? h('span', { class: 'wh-badge' }, Z(`已生效至 ${new Date(activeUntil * 1000).toLocaleDateString('zh-CN')}`, `Active until ${new Date(activeUntil * 1000).toLocaleDateString('en-US')}`))
+            : h('span', { class: 'wh-badge muted' }, Z(`激活后容量 +${capacityBonus || 12}，每日可领补给`, `Unlocks +${capacityBonus || 12} slots and a daily claim`)))
+        : active
+          ? h('span', { class: 'wh-badge' }, Z('已解锁 / 已拥有', 'Owned / unlocked'))
+          : h('span', { class: 'wh-badge muted' }, spec.kind === 'starter' ? Z('账号限领 1 次', 'One-time per account') : Z('非战力外观 / 特权', 'Cosmetic / privilege only'));
+      const primaryLabel = !signed
+        ? Z('登录后云端发货', 'Sign in for cloud delivery')
+        : spec.sku === 'monthly_pass_30d' && active
+          ? Z('续费并叠加 30 天', 'Renew +30 days')
+          : data.live
+            ? Z('前往安全加密收银台', 'Open secure checkout')
+            : Z('沙盒直发体验', 'Instant sandbox delivery');
+      return h('article', { class: `wh-store${spec.kind === 'starter' || spec.kind === 'pass' ? ' vip' : ''}` },
+        h('div', { class: 'wh-store-head' },
+          h('div', {},
+            h('div', { class: 'wh-inline-note' },
+              h('span', { class: 'wh-ico' }, spec.icon),
+              h('h4', { class: 'wh-store-title' }, Z(spec.heroZh, spec.heroEn))),
+            h('p', { class: 'wh-store-desc' }, Z(spec.descZh, spec.descEn))),
+          h('div', { class: 'wh-store-price' },
+            Z(spec.priceZh, spec.priceEn),
+            h('small', {}, Z(spec.priceEn, spec.priceZh)))),
+        h('div', { class: 'wh-store-meta' }, statusBadge),
+        h('ul', { class: 'wh-store-list' }, ...(zhNow() ? spec.bulletsZh : spec.bulletsEn).map((line) => h('li', {}, line))),
+        spec.sku === 'monthly_pass_30d'
+          ? h('p', { class: 'wh-note' }, Z(
+              `当前生效中的月卡会让私家鱼塘 / 室内生态巨缸保护位额外 +${capacityBonus || 12}。`,
+              `An active pass adds +${capacityBonus || 12} extra protected pond / indoor tank slots.`
+            ))
+          : null,
+        h('div', { class: 'wh-acts' },
+          h('button', {
+            type: 'button',
+            class: active && spec.sku !== 'monthly_pass_30d' ? 'btn' : 'btn seal',
+            disabled: !!busy,
+            onclick: () => purchaseSku(spec)
+          }, busy ? Z('处理中…', 'Working…') : primaryLabel),
+          !signed ? h('button', {
+            type: 'button',
+            class: 'btn',
+            onclick: () => guestPreview(spec)
+          }, Z('游客预览权益', 'Guest preview')) : null,
+          spec.sku === 'monthly_pass_30d' && monthlyActive ? h('button', {
+            type: 'button',
+            class: 'btn jade',
+            disabled: boutique.busy === 'daily' || !!data.dailyClaim?.claimedToday,
+            onclick: () => claimDailyPass()
+          }, boutique.busy === 'daily'
+            ? Z('领取中…', 'Claiming…')
+            : data.dailyClaim?.claimedToday
+              ? Z('今日已领取', 'Claimed today')
+              : Z('每日一键领补给', 'Claim daily reward')) : null));
     });
 
     const chumNow = Number(profile.chum) || 0;
@@ -625,11 +1105,41 @@ export function openWealthHub({ ui, game, initialTab = 'earn' } = {}) {
         }, Z('打开萌宠坊 →', 'Open pet atelier →'))
       ));
 
+    const iaaCards = Object.keys(CLIENT_IAA_META).map((slot) => {
+      const meta = CLIENT_IAA_META[slot];
+      const used = Number((data.iaa && data.iaa.claims && data.iaa.claims[slot]) || 0);
+      const limit = Number((data.iaa && data.iaa.limits && data.iaa.limits[slot]) || 0);
+      const busy = boutique.busy === slot;
+      return h('article', { class: 'wh-mini-card' },
+        h('div', { class: 'wh-inline-note' },
+          h('span', { class: 'wh-ico' }, meta.icon),
+          h('b', {}, Z(meta.titleZh, meta.titleEn))),
+        h('p', {}, Z(meta.descZh, meta.descEn)),
+        h('small', {}, `${Z(meta.rewardZh, meta.rewardEn)} · ${Z('今日', 'today')} ${used}/${limit}`),
+        h('button', {
+          type: 'button',
+          class: 'btn jade',
+          disabled: busy || (limit > 0 && used >= limit),
+          onclick: () => claimIaa(slot)
+        }, busy ? Z('领取中…', 'Claiming…') : (limit > 0 && used >= limit ? Z('今日已领满', 'Daily cap reached') : Z('领取免费补给', 'Claim free supply'))));
+    });
+
     return h('section', { class: 'wh-top', id: 'wh-topup', 'data-wh-section': 'topup' },
       h('div', { class: 'wh-sec-h' },
-        h('h3', {}, Z('💎 全游戏集中充值与快捷补给中心', '💎 Top-Up & Direct Supply Treasury')),
-        h('span', {}, Z('官方四档金币 · 窝料 · 钓场通行证', 'Official coin tiers · chum · swim passes'))),
-      h('div', { class: 'wh-topups' }, ...packs),
+        h('h3', {}, Z('💎 非战力特权与外观精品馆', '💎 Non-P2W Privilege & Cosmetic Boutique')),
+        h('span', {}, Z('首充纪念 · 月卡补给 · 庭院 / 萌宠 / 鱼拓典藏', 'Starter pack · monthly pass · courtyard / pet / gyotaku cosmetics'))),
+      h('div', { class: 'wh-billing-badge' }, Z(data.badgeZh || '🧪 演示沙盒模式 · 免付真钱直接体验权益发货', data.badgeEn || '🧪 Sandbox demo mode')),
+      boutique.err ? h('p', { class: 'wh-note' }, boutique.err) : null,
+      boutique.loading
+        ? h('p', { class: 'wh-empty' }, Z('正在拉取云端精品馆与权益状态…', 'Loading boutique catalog and entitlements…'))
+        : h('div', { class: 'wh-boutique' }, ...boutiqueCards),
+      h('div', { class: 'wh-sec-h' },
+        h('h3', {}, Z('🎬 免费激励补给站', '🎬 Free Rewarded Supply Station')),
+        h('span', {}, Z('预留 WeChat / Douyin / CrazyGames 激励回调位', 'Ready for WeChat / Douyin / CrazyGames rewarded callbacks'))),
+      h('div', { class: 'wh-mini-grid' }, ...iaaCards),
+      h('div', { class: 'wh-sec-h' },
+        h('h3', {}, Z('🧺 日常金币补给与钓场便利', '🧺 Coin-Funded Daily Supplies')),
+        h('span', {}, Z('继续保留游戏内金币消耗入口，不售战力数值', 'Keeps in-game coin sinks without selling combat power'))),
       h('div', { class: 'wh-grid' }, chumCard, passCard, jumpCard));
   }
 
@@ -747,21 +1257,19 @@ export function openWealthHub({ ui, game, initialTab = 'earn' } = {}) {
         run: () => go(closeRef, () => ui.meta && ui.meta.open && ui.meta.open())
       }),
       earnCard({
-        icon: '🏆',
-        title: Z('限时锦标钓赛（冲榜赢大奖）', 'Timed tournaments (leaderboard purses)'),
+        icon: '⚔️',
+        title: Z('真人同台竞技擂台（2~8 人实时对决）', 'Live angler arena (2-8 real players)'),
         stars: '★★★★★',
         how: Z(
-          '报名参加限时垂钓锦标赛，在规定时间内冲击单尾最大或总重榜首，结算时赢取丰厚赛事奖金池！',
-          'Enter a timed championship. Chase biggest-fish or total-weight, then collect the prize pool at settle.'
+          '开房拉好友同台拼总重、单尾鱼王或总尾数。全员同水域同钓法公平开局，局内还能用本局渔获或个人金币临时强化装备，结算直接瓜分赛事奖池！',
+          'Open a room for real anglers and duel on total weight, biggest single fish, or total count. Everyone starts on the same spot and method, with mid-match tactical upgrades and a live prize pool.'
         ),
-        badge: Z('赛事入口在任务/赛', 'Enter from Quests / Tourney'),
-        badgeTone: 'muted',
-        cta: Z('前往参加钓赛 →', 'Join a tournament →'),
+        badge: signed ? Z('真人房间实时同步中', 'Live real-player rooms') : Z('登录后可开房拉好友同钓', 'Sign in to host or join'),
+        badgeTone: signed ? '' : 'warn',
+        primary: signed,
+        cta: Z('进入竞技房 →', 'Open Arena →'),
         run: () => go(closeRef, () => {
-          if (!ui.meta) return;
-          if (ui.meta.tour && ui.meta.open) ui.meta.open();
-          else if (typeof ui.meta.tourList === 'function') ui.meta.tourList();
-          else if (ui.meta.open) ui.meta.open();
+          if (ui.openArena) ui.openArena();
         })
       }),
       earnCard({
@@ -841,7 +1349,7 @@ export function openWealthHub({ ui, game, initialTab = 'earn' } = {}) {
 
     const tabAll = h('button', { type: 'button', class: 'wh-tab', 'data-tab': 'all' }, Z('🌟 全部总览', '🌟 Overview'));
     const tabEarn = h('button', { type: 'button', class: 'wh-tab', 'data-tab': 'earn' }, Z('📖 9大赚钱攻略', '📖 9 earning paths'));
-    const tabTop = h('button', { type: 'button', class: 'wh-tab', 'data-tab': 'topup' }, Z('💎 充值与补给中心', '💎 Top-up & supply'));
+    const tabTop = h('button', { type: 'button', class: 'wh-tab', 'data-tab': 'topup' }, Z('💎 精品馆与补给站', '💎 Boutique & supplies'));
     const tabs = h('div', { class: 'wh-tabs', role: 'tablist' }, tabAll, tabEarn, tabTop);
 
     const syncTabs = () => {
@@ -872,10 +1380,10 @@ export function openWealthHub({ ui, game, initialTab = 'earn' } = {}) {
       h('p', { class: 'wh-kicker' }, 'FIDA WEALTH HUB'),
       h('div', { class: 'wh-title-row' },
         h('span', { class: 'wh-title-ico', html: WEALTH_ICON_SVG, 'aria-hidden': 'true' }),
-        h('h2', { class: 'wh-title' }, Z('赚钱与充值中心', 'Earn & Top-Up'))),
+        h('h2', { class: 'wh-title' }, Z('赚钱指南与非战力精品馆', 'Earning Guide & Non-P2W Boutique'))),
       h('p', { class: 'wh-lead' }, Z(
-        '九条生财之路与官方金币补给，一站直达。右侧图标亮金点时，表示有待领赏金或可回收死鱼。',
-        'Nine coin paths and official top-ups in one place. A gold dot on the rail means bounties or salvage are waiting.'
+        '九条生财之路、月卡每日补给、外观特权精品与免费激励补给站，一站直达。右侧图标亮金点时，表示有待领奖励或可回收死鱼。',
+        'Nine coin paths, daily pass claims, cosmetic privileges, and free rewarded supplies in one place. A gold dot means rewards or salvage are waiting.'
       )),
       banner,
       tabs,
@@ -885,6 +1393,7 @@ export function openWealthHub({ ui, game, initialTab = 'earn' } = {}) {
     syncTabs();
     refreshBanner(false);
     paintBody();
+    setTimeout(() => { loadBoutique(); }, 0);
 
     if (focusTopup) {
       const el = paper.querySelector('#wh-topup');
