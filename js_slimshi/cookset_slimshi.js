@@ -746,14 +746,13 @@ function prepBlockAndSteamer(root, x, z = FRONT - 0.32, ry = -0.18) {
     rim.position.set(0.10, y + 0.013, -0.01);
     g.add(rim);
   }
-  const lid = new THREE.Mesh(new THREE.SphereGeometry(0.082, 26, 16, 0, Math.PI * 2, 0, Math.PI * 0.5), mat('steamerBamboo'));
+  const lid = new THREE.Mesh(new THREE.SphereGeometry(0.087, 26, 16, 0, Math.PI * 2, 0, Math.PI * 0.5), mat('steamerBamboo'));
   lid.scale.y = 0.48;
-  lid.rotation.x = Math.PI;
-  lid.position.set(0.10, 0.094, -0.01);
+  lid.position.set(0.10, 0.077, -0.01);
   lid.castShadow = true;
   g.add(lid);
   const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.013, 0.022, 12), mat('steamerBamboo'));
-  knob.position.set(0.10, 0.107, -0.01);
+  knob.position.set(0.10, lid.position.y + 0.087 * lid.scale.y + 0.010, -0.01);
   g.add(knob);
 
   g.traverse((o) => { o.userData.noClip = true; });
@@ -815,9 +814,9 @@ function roomJiahua(root, top) {
   counterRun(root, top, { front: mat('steelDark'), floor: scanned('granite_tile_04', 6, 4.5, { rough: 0.85, color: 0x8a8580 }) });
   backWall(root, scanned('dirty_tiles', 5, 0.62, { rough: 0.55, clearcoat: 0.25 }), scanned('red_bricks_04', 3.5, 1.4, { rough: 0.95 }), { splashH: 0.62 });
   prop(root, 'rollershutter_door', 1.55, 0.0, BACK + 0.02, { fit: 2.0 });
-  prop(root, 'small_lpg_tank', 1.58, 0, -0.3, { fit: 0.58, ry: 0.8 });
-  prop(root, 'plastic_crate_01', -1.5, 0, BACK + 0.25, { fit: 0.3, ry: 0.1 });
-  prop(root, 'plastic_crate_01', -1.48, 0.3, BACK + 0.25, { fit: 0.3, ry: -0.08 });
+  prop(root, 'small_lpg_tank', 1.58, FLOOR, -0.3, { fit: 0.58, ry: 0.8 });
+  prop(root, 'plastic_crate_01', -1.5, FLOOR, BACK + 0.25, { fit: 0.3, ry: 0.1 });
+  prop(root, 'plastic_crate_01', -1.48, FLOOR + 0.3, BACK + 0.25, { fit: 0.3, ry: -0.08 });
   prop(root, 'metal_stool_01', 1.9, FLOOR, 0.9, { fit: 0.62 });
   prop(root, 'plastic_monobloc_chair_01', -1.9, FLOOR, 1.3, { fit: 0.8, ry: 2.4 });
   // a pipe along the wall and a socket strip: the street stall is wired by hand
