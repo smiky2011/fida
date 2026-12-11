@@ -838,8 +838,8 @@ kbd.cap.touch { border-radius: 12px; border-bottom-width: 1px; font-family: var(
 
 .modal { position: absolute; inset: 0; display: grid; place-items: center; align-items: safe center; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; overscroll-behavior: contain; padding: max(12px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px)); background: rgba(14, 30, 48, .36); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); pointer-events: auto; animation: fade .25s ease both; z-index: 4; }
 @keyframes fade { from { opacity: 0; } }
-.modal > .paper { width: min(720px, 100%); max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 16px); min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; touch-action: pan-y; overscroll-behavior: contain; padding: 24px 26px max(22px, calc(14px + env(safe-area-inset-bottom, 0px))); animation: rise .34s var(--sl-spring) both; will-change: transform, opacity; }
-@keyframes rise { from { transform: translate3d(0, 14px, 0) scale(.985); opacity: 0; } }
+.modal > .paper { width: min(720px, 100%); max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 16px); min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; touch-action: pan-y; overscroll-behavior: contain; padding: 24px 26px max(22px, calc(14px + env(safe-area-inset-bottom, 0px))); animation: rise .13s ease-out both; will-change: transform, opacity; }
+@keyframes rise { from { transform: translate3d(0, 8px, 0) scale(.992); opacity: 0; } }
 .modal .x { position: sticky; float: right; top: -10px; margin: -12px -12px 0 8px; border: 0; background: var(--sl-wash, #e5effa); font-size: 22px; line-height: 1; color: var(--ink-2); z-index: 2; width: 40px; height: 40px; border-radius: 50%; }
 .modal .x:hover { background: var(--sl-accent-soft, #e3f0fb); color: var(--sl-accent, var(--ink)); }
 @media (max-width: 600px), (max-height: 520px) { .modal > .paper { padding: 16px 15px max(18px, calc(12px + env(safe-area-inset-bottom, 0px))); } .paper h2 { font-size: 24px; } .modal .x { margin: -6px -4px 0 6px; } }
@@ -960,6 +960,13 @@ kbd.cap.touch { border-radius: 12px; border-bottom-width: 1px; font-family: var(
 /* ---------- small screens ---------- */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
+html.fida-fast-test-slimshi .modal > .paper,
+html.fida-fast-test-slimshi .fida-wf-omni-card {
+  animation: none !important;
+  transition: none !important;
+  opacity: 1 !important;
+  transform: none !important;
 }
 
 /* photo mode */
@@ -2238,6 +2245,8 @@ body.photo-on #hud, body.photo-on #devstats, body.photo-on #devchip, body.photo-
   -webkit-overflow-scrolling: touch;
   padding: 16px 16px 14px;
   border-radius: 22px;
+  animation: rise .13s ease-out both;
+  will-change: transform, opacity;
   background:
     linear-gradient(180deg, rgba(255,252,246,.96), rgba(246, 236, 216, .92)),
     radial-gradient(120% 80% at 10% 0%, rgba(232, 196, 128, .22), transparent 55%);

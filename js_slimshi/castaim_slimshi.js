@@ -17,10 +17,31 @@ import * as THREE from 'three';
 export const AIM_COL = {
   ok: 0xffe066,     // warm sun-gold: high contrast against blue/green/grey water
   tight: 0x52ff9a,  // vivid emerald: fully loaded, tightest scatter
+  sweet: 0x3dcf8a,  // calm emerald-jade: chummed 窝点 / structure-edge lock
   max: 0xff9c33,    // amber-orange: cursor is past reach, locked at boundary
   risk: 0xff5a2b,   // vivid red-orange: loaded into baitcaster backlash zone
   bad: 0xff2e44     // bright crimson: would land on the bank
 };
+
+function detectSweetSpot(game, to) {
+  if (!game || !to) return false;
+  try {
+    if (typeof game.chumAt === 'function' && game.chumAt(to) >= 0.16) return true;
+  } catch (_) { /* ignore */ }
+  const ST = game.mode && game.mode.structures;
+  if (ST && typeof ST.near === 'function') {
+    try {
+      const ns = ST.near(to);
+      if (ns && Number.isFinite(ns.edge)) {
+        const t = ns.type || (ns.item && ns.item.type) || '';
+        const weeds = t === 'weeds' || !!(ns.item && ns.item.weeds);
+        if (weeds) return ns.edge < 1.65;
+        if (ns.edge >= 0.04 && ns.edge < 1.65) return true;
+      }
+    } catch (_) { /* ignore */ }
+  }
+  return false;
+}
 
 const ARC_DASHES = 12;           // dashes in the preview arc (2 vertices each)
 const SPREAD_SEGS = 16;          // dashes in the scatter ring
@@ -76,11 +97,18 @@ function build(game) {
   const dotGeo = new THREE.CircleGeometry(0.095, 18).rotateX(-Math.PI / 2);
   const pipGeo = new THREE.RingGeometry(0.17, 0.22, 28).rotateX(-Math.PI / 2);
   const spreadGeo = buildDashedRing(0.89, 1.0, SPREAD_SEGS);
+  const sweetGeo = new THREE.RingGeometry(0.36, 0.46, 32).rotateX(-Math.PI / 2);
+  const sweetMat = new THREE.MeshBasicMaterial({
+    color: AIM_COL.sweet, transparent: true, opacity: 0,
+    depthWrite: false, side: THREE.DoubleSide
+  });
 
   const dot = new THREE.Mesh(dotGeo, dotMat);
   const pip = new THREE.Mesh(pipGeo, dotMat);
   const spread = new THREE.Mesh(spreadGeo, spreadMat);
-  for (const m of [dot, pip, spread]) {
+  const sweetRing = new THREE.Mesh(sweetGeo, sweetMat);
+  sweetRing.visible = false;
+  for (const m of [dot, pip, spread, sweetRing]) {
     m.renderOrder = RING_ORDER;
     m.userData.noAO = true;
     m.layers.set(1);               // like the rod line: drawn by the main camera, not the water mirror
@@ -108,8 +136,11 @@ function build(game) {
   const hitOut = new THREE.Vector3();
 
   const A = {
-    game, group, reticle, dot, pip, spread, arc,
+    game, group, reticle, dot, pip, spread, sweetRing, arc,
     stamp: -1, kind: '', arcOn: false,
+    inSweetSpot: false,
+    holdVisible: false,
+    lastState: { visible: false, sweetSpot: false, backlashRisk: false },
     /* the horizontal direction of the last cursor ray (valid even above the horizon) */
     rayDirX: 0, rayDirZ: -1,
     /* Cursor → water point on the y = 0 plane, written into `out` (default: an internal
@@ -127,6 +158,7 @@ function build(game) {
     /* Place the reticle at `to` (on the water) with a scatter ring of radius `spreadR`. When
        `from` is given, a dashed parabola of apex `arcH` above the straight line is drawn from it
        (the same sin(πu) arc the lure/sea casts fly). `kind` picks the colour (AIM_COL key). */
+    probeSweet(to) { return detectSweetSpot(game, to); },
     show(to, spreadR, kind = 'ok', from = null, arcH = 2) {
       if (!to) { A.hide(); return; }
       if (game.photo || game.uiBlock || game.state !== 'play') { A.hide(); return; }
@@ -138,14 +170,29 @@ function build(game) {
       reticle.position.set(to.x, (to.y || 0) + 0.03, to.z);
       const s = spreadR > 0.2 ? spreadR : 0.2;
       spread.scale.set(s, 1, s);
-      spread.rotation.y = (game.time || 0) * 0.35;
-      if (kind !== A.kind) {
-        A.kind = kind;
-        const col = AIM_COL[kind] || AIM_COL.ok;
+      spread.rotation.y = (game.time || 0) * 0.18;
+      const sweet = detectSweetSpot(game, to);
+      A.inSweetSpot = sweet;
+      A.lastState = { visible: true, sweetSpot: sweet, backlashRisk: kind === 'risk' };
+      let paintKind = kind;
+      if (sweet && kind !== 'risk' && kind !== 'bad') paintKind = 'sweet';
+      if (paintKind !== A.kind) {
+        A.kind = paintKind;
+        const col = AIM_COL[paintKind] || AIM_COL.ok;
         dotMat.color.setHex(col); spreadMat.color.setHex(col); arcMat.color.setHex(col);
+        sweetMat.color.setHex(AIM_COL.sweet);
       }
-      // the ring itself breathes a little so it reads on a moving surface
-      spreadMat.opacity = 0.80 + 0.12 * Math.sin((game.time || 0) * 4.2);
+      // Calm lock: no rapid flash. Sweet-spot holds a steady jade; otherwise a slow breath.
+      if (sweet) {
+        spreadMat.opacity = 0.90;
+        sweetRing.visible = true;
+        sweetMat.opacity = 0.78;
+        sweetRing.scale.set(s, 1, s);
+      } else {
+        spreadMat.opacity = 0.80 + 0.06 * Math.sin((game.time || 0) * 1.6);
+        sweetRing.visible = false;
+        sweetMat.opacity = 0;
+      }
       if (from) {
         const fx = from.x, fy = from.y, fz = from.z;
         const tx = to.x, ty = to.y || 0, tz = to.z;
@@ -169,15 +216,21 @@ function build(game) {
       } else if (A.arcOn) { arc.visible = false; A.arcOn = false; }
     },
     hide() {
+      if (A.holdVisible) return;
       if (group.visible) group.visible = false;
       group.userData.keepHidden = true;
+      A.inSweetSpot = false;
+      A.lastState = { visible: false, sweetSpot: false, backlashRisk: false };
+      if (sweetRing) { sweetRing.visible = false; sweetMat.opacity = 0; }
     }
   };
+  game.castAim = A;
 
   /* Safety net: a method that stops calling show() (rig switch, state jump, photo, menus)
      never leaves the reticle behind — at most one stale frame. No allocation. */
   dot.frustumCulled = false;
   dot.onBeforeRender = () => {
+    if (A.holdVisible) return;
     if (A.stamp !== game.time || game.photo || game.uiBlock || game.state !== 'play') A.hide();
   };
   return A;

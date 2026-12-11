@@ -2545,6 +2545,7 @@ export function openArmory(ui, game, opts = {}, initialCat = '') {
               class: `arm-cw-swatch${isActive ? ' on' : ''}${finishCls}`,
               'data-colorway': cw.id,
               onclick: () => {
+                sfx.navTick && sfx.navTick();
                 sfx.click && sfx.click();
                 if (!isUnlocked) {
                   spendCoins(cw.price, () => {
@@ -3530,6 +3531,7 @@ export function openArmory(ui, game, opts = {}, initialCat = '') {
             'aria-selected': tab === 'mine' ? 'true' : 'false',
             onclick: () => {
               if (tab !== 'mine') {
+                sfx.navTick && sfx.navTick();
                 sfx.click();
                 tab = 'mine';
                 paint({ preserveScroll: true });
@@ -3544,6 +3546,7 @@ export function openArmory(ui, game, opts = {}, initialCat = '') {
             'aria-selected': tab === 'shop' ? 'true' : 'false',
             onclick: () => {
               if (tab !== 'shop') {
+                sfx.navTick && sfx.navTick();
                 sfx.click();
                 tab = 'shop';
                 paint({ preserveScroll: true });

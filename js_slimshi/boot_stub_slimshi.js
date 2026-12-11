@@ -50,6 +50,11 @@ const PHASE_META = {
 if (typeof window !== 'undefined') {
   window.__fidaBootPhase = 'stub-ready';
   window.__fidaBootProgress = 0.06;
+  try {
+    const q = (typeof location !== 'undefined' && location.search) || '';
+    const fast = !!window.__FIDA_FAST_TEST__ || /[?&](probe|manual)\b/.test(q);
+    if (fast && document.documentElement) document.documentElement.classList.add('fida-fast-test-slimshi');
+  } catch (_) { /* ignore */ }
 }
 
 if (typeof document !== 'undefined' && !document.getElementById(STUB_STYLE_ID)) {

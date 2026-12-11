@@ -16,7 +16,7 @@ import { createRod } from './rod_slimshi.js';
 import { holdBase, holdsFor } from './body_slimshi.js';
 import { createStructures, nearestCover } from './structure_slimshi.js';
 import { rodFor, rodPowerFor, rodLengthFor, hookFor, hookFit, rodOverload, restDrag, rodLost, rigFit } from './gear_slimshi.js';
-import { sfx, setContinuous, fightSfx } from './audio_slimshi.js';
+import { sfx, setContinuous, fightSfx, panFromWorld } from './audio_slimshi.js';
 import { buildJunk, buildShiba } from './critters_slimshi.js';
 import { runRaidShowdown } from './raidshowdown_slimshi.js';
 import { disposeTree } from './props_slimshi.js';
@@ -2823,7 +2823,7 @@ export function createTai(game) {
           ? fx.baitEntry(R.floatPos.x, R.floatPos.z, { massG: taiMassG, speed: taiImpactV })
           : clamp(0.20 + taiMassG * 0.055, 0.20, 1.15);
         if (!fx.baitEntry) fx.splash(R.floatPos.x, R.floatPos.z, taiEntryScale);
-        sfx.plop(clamp(0.06 + taiEntryScale * 0.48, 0.06, 0.72));
+        sfx.waterEntry({ weightG: taiMassG, pan: panFromWorld(game, R.floatPos.x, R.floatPos.z), kind: 'float' });
         const hb = taiHydroSpotBonus(R.floatPos, 0);
         if (hb.grade) bus.emit('cast-grade', hb.grade);
         bus.emit('hint', 'taiWait');
@@ -3804,8 +3804,7 @@ export function createLureMode(game) {
           ? fx.baitEntry(R.lurePos.x, R.lurePos.z, { massG: lureMassG, speed: lureImpactV })
           : clamp(0.55 + Math.sqrt(lureMassG) * 0.22, 0.65, 2.05);
         if (!fx.baitEntry) fx.splash(R.lurePos.x, R.lurePos.z, rawEntryScale);
-        sfx.plop(clamp(0.24 + rawEntryScale * 0.52, 0.25, 1.28));
-        if (rawEntryScale >= 1.15) sfx.splash(clamp((rawEntryScale - 0.85) * 0.75, 0.28, 0.95));
+        sfx.waterEntry({ weightG: lureMassG, pan: panFromWorld(game, R.lurePos.x, R.lurePos.z), kind: 'lure' });
         // the bail stays over until the handle is turned: that is what trips it shut on a
         // spinning reel, and it is the hand on the crank that does the turning
         if (R.isBait) { R.thumbK = 0; if (reel.clutchDrive) reel.clutchDrive(0); }

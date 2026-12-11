@@ -27,7 +27,7 @@ import { SPECIES, SPOTS, tackleFor } from './content_slimshi.js';
 import { reelFor, buildReelSpecForTheme } from './reels_slimshi.js';
 import { createRod } from './rod_slimshi.js';
 import { holdBase, holdsFor } from './body_slimshi.js';
-import { sfx, setContinuous, fightSfx } from './audio_slimshi.js';
+import { sfx, setContinuous, fightSfx, panFromWorld } from './audio_slimshi.js';
 import { yawDir, createFight, fightFeel, hookedPose, baseRig, hookedModel, releaseHookedFish, optimizeLiveFishGroup, pumpInput, pumpTauLiftFor, underwaterFishVisibility, fightAnimParams, makeUnderwaterPipController, swingHoistPitchAdd } from './modes_slimshi.js';
 import { seaSfx } from './seasound_slimshi.js';
 import { pencilLure, seaPopper, liveRig, gull, chumChunk, slickMaterial, foamMaterial } from './seagear_slimshi.js';
@@ -916,8 +916,7 @@ export function createSea(game) {
           ? fx.baitEntry(e.x, e.z, { massG, speed: kind === 'live' ? 4.8 : 6.2 })
           : (kind === 'live' ? 1.98 : 1.78);
         if (!fx.baitEntry) fx.splash(e.x, e.z, plungeScale);
-        sfx.plop(kind === 'live' ? 1.35 : 1.15);
-        sfx.splash(kind === 'live' ? 0.95 : 0.78);
+        sfx.waterEntry({ weightG: massG, pan: panFromWorld(game, e.x, e.z), kind: 'jig' });
       }
       bus.emit('hint', kind === 'live' ? 'liveDrop' : 'seaDrop');
     });
@@ -1705,8 +1704,7 @@ export function createSea(game) {
           ? fx.baitEntry(R.lurePos.x, R.lurePos.z, { massG: topMassG, speed: castImpactSpd })
           : clamp(1.65 + (castImpactSpd - 8) * 0.05, 1.65, 2.35);
         if (!fx.baitEntry) fx.splash(R.lurePos.x, R.lurePos.z, topEntryScale);
-        sfx.plop(clamp(0.88 + topEntryScale * 0.25, 0.9, 1.45));
-        sfx.splash(clamp(0.72 + topEntryScale * 0.24, 0.72, 1.32));
+        sfx.waterEntry({ weightG: topMassG, pan: panFromWorld(game, R.lurePos.x, R.lurePos.z), kind: 'popper' });
         popReel.setBail(false); sfx.click();
         R.lureVel.set(0, 0, 0);
         R.slackL = 0.6;

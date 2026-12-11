@@ -29,6 +29,55 @@ const fin = (v, fb = 0) => (Number.isFinite(v) ? v : fb);
 const finClamp = (v, lo, hi, fb = lo) => clamp(Number.isFinite(v) ? v : fb, lo, hi);
 const posGain = (v, floor = 0.0001) => Math.max(floor, Number.isFinite(v) ? v : floor);
 
+/* SW v29 diagnostic counters — QA reads sfx._diagSlimshi without touching live AudioNodes. */
+const liveNodeSetSlimshi = new Set();
+const diagSlimshi = {
+  lastSplashHz: 0,
+  lastSplashPan: 0,
+  activeFightGain: 0,
+  liveLoopNodes: 0,
+  navTicks: 0
+};
+function syncLiveCountSlimshi() {
+  diagSlimshi.liveLoopNodes = liveNodeSetSlimshi.size;
+}
+function trackLiveSlimshi(node) {
+  if (!node) return node;
+  liveNodeSetSlimshi.add(node);
+  syncLiveCountSlimshi();
+  return node;
+}
+function untrackLiveSlimshi(node) {
+  if (!node) return;
+  liveNodeSetSlimshi.delete(node);
+  syncLiveCountSlimshi();
+}
+function makePannerSlimshi(panVal) {
+  const pan = finClamp(panVal, -0.75, 0.75, 0);
+  if (ctx && ctx.createStereoPanner) {
+    const p = ctx.createStereoPanner();
+    p.pan.value = pan;
+    return p;
+  }
+  return ctx ? ctx.createGain() : null;
+}
+/* Deterministic Helmholtz-style fundamental from lure/float/jig mass in grams.
+   Ultralight <= 2g: 850–1150 Hz; medium 3–18g: 360–520 Hz; heavy >= 20g: 165–250 Hz. */
+function entryHzFromWeightGSlimshi(weightG) {
+  const g = finClamp(weightG, 0.05, 400, 8);
+  if (g <= 2) return 1150 - clamp((g - 0.05) / 1.95, 0, 1) * 300;
+  if (g < 3) return 850 - ((g - 2) / 1) * (850 - 520);
+  if (g <= 18) return 520 - ((g - 3) / 15) * 160;
+  if (g < 20) return 360 - ((g - 18) / 2) * (360 - 250);
+  return 250 - clamp((g - 20) / 60, 0, 1) * 85;
+}
+function entryBandFromWeightGSlimshi(weightG) {
+  const g = finClamp(weightG, 0.05, 400, 8);
+  if (g <= 2) return 'fly';
+  if (g < 20) return 'lure';
+  return 'jig';
+}
+
 function safeTarget(param, val, t, tc = 0.07, fb = 0) {
   if (!param) return;
   param.setTargetAtTime(fin(val, fb), Math.max(0, fin(t, 0)), Math.max(0.005, fin(tc, 0.07)));
@@ -292,6 +341,7 @@ export function setAdAudioMute(mute) {
   if (mute) {
     if (adMuteDepth === 0) {
       adMutePrevEnabled = enabled;
+      if (typeof killFightLoadSlimshi === 'function') killFightLoadSlimshi(80);
       if (ctx) {
         adMuteSuspended = ctx.state === 'running';
         try { if (adMuteSuspended) ctx.suspend(); } catch (_) { /* closed */ }
@@ -1363,10 +1413,14 @@ export const sfx = {
   /* Fish jump, trophy surface break, heavy jig/chum plunge, or landing-net scoop:
      4-layer stereo hydrodynamic synthesis (1: low water displacement >= 95 Hz,
      2: liquid Helmholtz air-pocket collapse 185->263 Hz "咕咚/哗", 3: stereo mid wave churn,
-     4: high falling water-droplet scatter, with open-waterside reverb depth) */
+     4: high falling water-droplet scatter, with open-waterside reverb depth).
+     Backward-compatible: splash(size, pan) OR splash({ weightG, pan, kind }). */
   splash(size = 1, panHint = null) {
+    if (size && typeof size === 'object') return sfx.waterEntry(size);
     const k = finClamp(size, 0.05, 2.5, 0.8);
     const basePan = panHint != null ? finClamp(panHint, -0.75, 0.75, 0) : rand(-0.15, 0.15);
+    diagSlimshi.lastSplashPan = basePan;
+    diagSlimshi.lastSplashHz = cavityPitchHz(k);
     const dist = splashDistanceProfile(basePan, k);
     const spGain = (k < 0.25 ? 0.045 + k * 0.42 : 0.15 + Math.min(1.9, k) * 0.22) * dist.gain;
     const spRate = k < 0.25
@@ -1932,7 +1986,145 @@ export const sfx = {
   porpoise(size = 0.5) {
     const k = finClamp(size, 0.1, 1.4, 0.5);
     play(splashBuf(0.8), { gain: 0.16 + k * 0.22, rate: 0.88, pan: rand(-0.3, 0.3) });
-  }
+  },
+  /* Mass-scaled stereo water entry. Accepts { weightG, pan, kind } (fly/lure/jig).
+     Routes through StereoPannerNode with createGain fallback. */
+  waterEntry(opts = {}, panHint = null) {
+    if (opts != null && typeof opts !== 'object') {
+      return sfx.waterEntry({ size: opts, pan: panHint });
+    }
+    const o = opts || {};
+    const weightG = Number.isFinite(o.weightG)
+      ? o.weightG
+      : (Number.isFinite(o.size) ? o.size * 12 : 8);
+    const kind = o.kind || entryBandFromWeightGSlimshi(weightG);
+    const pan = finClamp(o.pan != null ? o.pan : panHint, -0.75, 0.75, 0);
+    const hz = entryHzFromWeightGSlimshi(weightG);
+    diagSlimshi.lastSplashHz = hz;
+    diagSlimshi.lastSplashPan = pan;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const band = kind === 'fly' || weightG <= 2 ? 'fly' : (kind === 'jig' || kind === 'popper' || kind === 'sea' || weightG >= 20 ? 'jig' : 'lure');
+    const panner = makePannerSlimshi(pan);
+    if (!panner) return;
+    panner.connect(sfxBus);
+    trackLiveSlimshi(panner);
+    let sg = null;
+    const r = room();
+    if (r) { sg = ctx.createGain(); sg.gain.value = band === 'fly' ? 0.10 : band === 'jig' ? 0.20 : 0.14; panner.connect(sg); sg.connect(r); }
+
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(hz, t);
+    const q = ctx.createBiquadFilter();
+    q.type = 'bandpass';
+    q.frequency.value = hz;
+    const g = ctx.createGain();
+    g.gain.value = 0.0001;
+    const nodes = [osc, q, g, panner];
+    if (sg) nodes.push(sg);
+    const clear = () => {
+      for (const n of nodes) {
+        try { n.disconnect(); } catch (_) {}
+        untrackLiveSlimshi(n);
+      }
+    };
+
+    if (band === 'fly') {
+      q.Q.value = 11.5;
+      osc.frequency.exponentialRampToValueAtTime(Math.min(1380, hz * 1.18), t + 0.028);
+      env(g, t, 0.0018, 0.042, 0.055);
+      osc.connect(q); q.connect(g); g.connect(panner);
+      const air = noiseSrc();
+      const airBp = ctx.createBiquadFilter(); airBp.type = 'highpass'; airBp.frequency.value = 1800; airBp.Q.value = 0.7;
+      const airG = ctx.createGain();
+      env(airG, t + 0.004, 0.002, 0.016, 0.048);
+      air.connect(airBp); airBp.connect(airG); airG.connect(panner);
+      nodes.push(air, airBp, airG);
+      trackLiveSlimshi(air); trackLiveSlimshi(osc);
+      air.onended = clear;
+      air.start(t); air.stop(t + 0.08);
+      osc.start(t); osc.stop(t + 0.09);
+      playLiquidCavity(t + 0.003, hz, 1.22, 0.028, 0.018, pan, 0.10);
+      return;
+    }
+
+    if (band === 'lure') {
+      q.Q.value = 2.4;
+      osc.frequency.exponentialRampToValueAtTime(Math.max(220, hz * 0.72), t + 0.055);
+      env(g, t, 0.0024, 0.058, 0.078);
+      osc.connect(q); q.connect(g); g.connect(panner);
+      trackLiveSlimshi(osc);
+      osc.onended = clear;
+      osc.start(t); osc.stop(t + 0.12);
+      playLiquidCavity(t + 0.006, hz, 1.38, 0.038, 0.032, pan, 0.14);
+      playLiquidCavity(t + 0.028, Math.min(860, hz * 1.45), 1.28, 0.024, 0.012, pan + rand(-0.04, 0.04), 0.10);
+      play(plopBuf(0.4), { gain: 0.10, rate: finClamp(1.12 - weightG * 0.018, 0.82, 1.18, 1), pan, send: 0.10 });
+      return;
+    }
+
+    q.Q.value = 1.15;
+    osc.frequency.exponentialRampToValueAtTime(Math.max(92, hz * 0.62), t + 0.12);
+    env(g, t, 0.004, 0.072, 0.16);
+    osc.connect(q); q.connect(g); g.connect(panner);
+    const foam = noiseSrc();
+    const foamBp = ctx.createBiquadFilter(); foamBp.type = 'bandpass'; foamBp.frequency.value = 920; foamBp.Q.value = 0.72;
+    const foamLp = ctx.createBiquadFilter(); foamLp.type = 'lowpass'; foamLp.frequency.value = 2400;
+    const foamG = ctx.createGain();
+    env(foamG, t + 0.012, 0.008, 0.055, 0.18);
+    foam.connect(foamBp); foamBp.connect(foamLp); foamLp.connect(foamG); foamG.connect(panner);
+    nodes.push(foam, foamBp, foamLp, foamG);
+    trackLiveSlimshi(osc); trackLiveSlimshi(foam);
+    foam.onended = clear;
+    osc.start(t); osc.stop(t + 0.22);
+    foam.start(t); foam.stop(t + 0.28);
+    playLiquidCavity(t + 0.008, hz, 1.22, 0.052, 0.048, pan * 0.7, 0.18);
+    play(splashBuf(1.1), { gain: 0.16, rate: finClamp(0.92 - Math.min(80, weightG) * 0.003, 0.62, 0.98, 0.82), pan, send: 0.16 });
+  },
+  /* Subtle jade/bamboo Omni-Navigator chime: <= 65 ms, never loud. */
+  navTick() {
+    diagSlimshi.navTicks = (diagSlimshi.navTicks || 0) + 1;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const p = 1 + rand(-0.012, 0.012);
+    const out = makePannerSlimshi(rand(-0.08, 0.08));
+    if (!out) return;
+    out.connect(sfxBus);
+    trackLiveSlimshi(out);
+    const o = ctx.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(628 * p, t);
+    o.frequency.exponentialRampToValueAtTime(412 * p, t + 0.048);
+    const g = ctx.createGain();
+    env(g, t, 0.0012, 0.028, 0.048);
+    const glaze = ctx.createOscillator(); glaze.type = 'sine';
+    glaze.frequency.setValueAtTime(1248 * p, t);
+    const gg = ctx.createGain();
+    env(gg, t, 0.0008, 0.008, 0.022);
+    o.connect(g); g.connect(out);
+    glaze.connect(gg); gg.connect(out);
+    const nodes = [o, g, glaze, gg, out];
+    trackLiveSlimshi(o);
+    o.onended = () => {
+      for (const n of nodes) {
+        try { n.disconnect(); } catch (_) {}
+        untrackLiveSlimshi(n);
+      }
+    };
+    o.start(t); glaze.start(t);
+    o.stop(t + 0.062); glaze.stop(t + 0.032);
+  },
+  /* Reel-class drag clicker: spinning titanium ping / baitcast micro-click / sea drum brass ratchet. */
+  dragClicker(kind = 'spin', gain = 0.05) {
+    const k = kind === 'baitcast' || kind === 'bait' ? 'bait'
+      : (kind === 'sea' || kind === 'drum' || kind === 'conv' ? 'conv' : 'spin');
+    const prev = rig.reel;
+    rig.reel = k;
+    pawl(finClamp(gain, 0.008, 0.2, 0.05), rand(-0.08, 0.08), 0, k === 'conv' ? 1 : 0, k === 'bait' ? 0.22 : 0.48);
+    rig.reel = prev;
+  },
+  setFightTension(t) { setFightTensionSlimshi(t); },
+  setAdMuted(on) { setAdAudioMute(!!on); },
+  get _diagSlimshi() { return diagSlimshi; }
 };
 
 /* ---------- continuous sounds: reel, drag, line, rod, heart ----------
@@ -1947,6 +2139,90 @@ const line = {
 const fight = { on: false, paid: 0, tension: 0, lineKg: 1, near: 0, t: 0, behaviour: null, kg: 0 };
 const rig = { reel: 'spin', size: 1, line: 'braid' };
 let liveModeId = 'tai', lastWhipAt = -10, lastStrikeBusAt = -10, lastSliceAccentAt = -10;
+let fightLoadSlimshi = null;
+let fightLoadWantSlimshi = 0;
+let fightLoadGenSlimshi = 0;
+let fightCreakAtSlimshi = -10;
+const FIGHT_LOAD_TOKEN = { k: 'fightLoad' };
+
+function disposeFightLoadSlimshi() {
+  const fl = fightLoadSlimshi;
+  fightLoadSlimshi = null;
+  fightLoadWantSlimshi = 0;
+  diagSlimshi.activeFightGain = 0;
+  liveNodeSetSlimshi.delete(FIGHT_LOAD_TOKEN);
+  syncLiveCountSlimshi();
+  if (!fl) return;
+  try { fl.src.stop(); } catch (_) {}
+  try { fl.o.stop(); } catch (_) {}
+  for (const n of fl.nodes) {
+    try { n.disconnect(); } catch (_) {}
+    untrackLiveSlimshi(n);
+  }
+}
+
+function killFightLoadSlimshi(ms = 80) {
+  fightLoadWantSlimshi = 0;
+  diagSlimshi.activeFightGain = 0;
+  liveNodeSetSlimshi.delete(FIGHT_LOAD_TOKEN);
+  syncLiveCountSlimshi();
+  if (!ctx || !fightLoadSlimshi) return;
+  const now = ctx.currentTime;
+  const cur = finClamp(fightLoadSlimshi.outG.gain.value, 0, 1, 0);
+  fightLoadSlimshi.outG.gain.cancelScheduledValues(now);
+  fightLoadSlimshi.outG.gain.setValueAtTime(Math.max(0.0001, cur), now);
+  fightLoadSlimshi.outG.gain.linearRampToValueAtTime(0.0001, now + Math.max(0.016, (ms || 80) / 1000));
+  const token = ++fightLoadGenSlimshi;
+  setTimeout(() => {
+    if (token !== fightLoadGenSlimshi) return;
+    if (fightLoadWantSlimshi <= 0) disposeFightLoadSlimshi();
+  }, Math.max(80, ms || 80) + 16);
+}
+
+function ensureFightLoadSlimshi() {
+  if (fightLoadSlimshi || !ctx) return fightLoadSlimshi;
+  const outG = ctx.createGain(); outG.gain.value = 0.0001; outG.connect(fightBus);
+  const src = noiseSrc();
+  const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 420; bp.Q.value = 7.2;
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1350; lp.Q.value = 0.6;
+  const humG = ctx.createGain(); humG.gain.value = 0.52;
+  src.connect(bp); bp.connect(lp); lp.connect(humG); humG.connect(outG);
+  src.start();
+  const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = 196;
+  const oG = ctx.createGain(); oG.gain.value = 0.20;
+  o.connect(oG); oG.connect(outG);
+  o.start();
+  const nodes = [src, bp, lp, humG, o, oG, outG];
+  for (const n of nodes) trackLiveSlimshi(n);
+  fightLoadSlimshi = { outG, src, bp, o, oG, nodes };
+  return fightLoadSlimshi;
+}
+
+function setFightTensionSlimshi(tRaw) {
+  const t = clamp(fin(tRaw, 0), 0, 1.2);
+  if (adMuteDepth > 0 || !enabled || t < 0.55) {
+    killFightLoadSlimshi(80);
+    return;
+  }
+  if (typeof window !== 'undefined' && window.__fida && window.__fida.ui && window.__fida.ui.modalOpen) {
+    killFightLoadSlimshi(80);
+    return;
+  }
+  const fl = ensureFightLoadSlimshi();
+  if (!fl || !ctx) return;
+  fightLoadWantSlimshi = t;
+  fightLoadGenSlimshi++;
+  const now = ctx.currentTime;
+  const target = t > 0.68 ? 0.026 + (t - 0.68) * 0.055 : 0.010 + (t - 0.55) * 0.09;
+  fl.outG.gain.cancelScheduledValues(now);
+  fl.outG.gain.setValueAtTime(Math.max(0.0001, fin(fl.outG.gain.value, 0.0001)), now);
+  fl.outG.gain.linearRampToValueAtTime(posGain(target, 0.0002), now + 0.11);
+  safeTarget(fl.bp.frequency, 340 + t * 300, now, 0.08, 420);
+  safeTarget(fl.o.frequency, 168 + t * 92, now, 0.08, 196);
+  diagSlimshi.activeFightGain = target;
+  liveNodeSetSlimshi.add(FIGHT_LOAD_TOKEN);
+  syncLiveCountSlimshi();
+}
 let vBad = 0, paidPrev = 0, payRate = 0, vSmooth = 0, panSmooth = 0, panPrev = 0;
 let excite = 0, creakT = 0, duckCur = 1, sliceMix = 0, aeolianMix = 0;
 let headshakePulse = 0, headshakeBurst = 0, reversalDip = 0, panRatePrev = 0, panDirPrev = 0;
@@ -1984,7 +2260,13 @@ export function setRig(reel, size = 1, lineKind = 'braid') {
 }
 
 export function setFightState(st) {
-  if (!st) { fight.on = false; fight.behaviour = null; return; }
+  if (!st) {
+    const wasOn = fight.on;
+    fight.on = false;
+    fight.behaviour = null;
+    if (wasOn) setFightTensionSlimshi(0);
+    return;
+  }
   fight.on = true;
   Object.assign(fight, st);
   fight.paid = Math.max(0, fin(fight.paid, 0));
@@ -1994,6 +2276,8 @@ export function setFightState(st) {
   fight.t = Math.max(0, fin(fight.t, 0));
   fight.kg = Math.max(0, fin(fight.kg, 0));
   fight.behaviour = typeof fight.behaviour === 'string' ? fight.behaviour : null;
+  const t01 = clamp(fight.tension / Math.max(0.15, fight.lineKg), 0, 1.15);
+  setFightTensionSlimshi(t01);
 }
 
 export function setContinuous(o = {}) {
@@ -2315,8 +2599,11 @@ export function pawl(gain = 0.06, pan = 0, at = 0, heavy = 0, vel = 0.42) {
   s.onended = () => { try { s.disconnect(); bp.disconnect(); lp.disconnect(); sg.disconnect(); } catch (_) {} };
   s.start(t0); s.stop(t0 + 0.024);
 
-  // 2) Inharmonic titanium-cup spool-skirt flexural shell ratios 1 : 2.72 : 4.65
-  const fCup = (heavy ? 1180 : 1960) * jit * (0.985 + v * 0.038);
+  // 2) Inharmonic spool-skirt flexural shell: spinning titanium ping, baitcast micro-click,
+  //    sea/drum deep brass ratchet (1 : 2.72 : 4.65 ring ratios).
+  const reelKlass = rig.reel === 'conv' ? 'drum' : rig.reel === 'bait' ? 'bait' : 'spin';
+  const fCupBase = reelKlass === 'drum' ? 780 : reelKlass === 'bait' ? 1460 : (heavy ? 1180 : 1960);
+  const fCup = fCupBase * jit * (0.985 + v * 0.038);
   const nyqCap = ctx.sampleRate * 0.43;
   const modes = [
     [fCup,        heavy ? 0.21 : 0.19, heavy ? 0.020 : 0.025, destLo],
@@ -2351,6 +2638,13 @@ export function updateAudio(dtRaw) {
   warmNextFightGraph();
   if (ctx.state !== 'running') return;
   const now = ctx.currentTime;
+  if (typeof window !== 'undefined' && window.__fida && window.__fida.ui && window.__fida.ui.modalOpen && fightLoadWantSlimshi > 0) {
+    killFightLoadSlimshi(80);
+  }
+  if (fightLoadWantSlimshi > 0.68 && now - fightCreakAtSlimshi > 0.28 + Math.random() * 0.42) {
+    fightCreakAtSlimshi = now;
+    play(T('creak' + ((Math.random() * 3) | 0)), { gain: 0.018 + (fightLoadWantSlimshi - 0.68) * 0.04, rate: rand(0.92, 1.08), bus: fightBus, pan: rand(-0.12, 0.12) });
+  }
 
   /* Line payout speed (m/s) smoothed cleanly across frames */
   if (fight.on) {
@@ -2861,6 +3155,7 @@ const RIGS = {
 };
 
 function fightEnd(lost) {
+  killFightLoadSlimshi(80);
   if (!ctx || !nodes.bed) return;
   const now = ctx.currentTime;
   for (const v of nodes.bed.voices) {

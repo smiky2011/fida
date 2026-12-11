@@ -15,7 +15,7 @@ import { createFight, fightFeel, baseRig, hookedModel, releaseHookedFish, yawDir
 import { createLine, createRodLine, hangRope } from './line_slimshi.js';
 import { profile, rollBite, biteRate, lineFor, selfHook } from './profile_slimshi.js';
 import { SPECIES } from './content_slimshi.js';
-import { sfx, setContinuous, fightSfx } from './audio_slimshi.js';
+import { sfx, setContinuous, fightSfx, panFromWorld } from './audio_slimshi.js';
 import { disposeTree } from './props_slimshi.js';
 import { customCutoutAlphaTex } from './customtex_slimshi.js';
 import { castAim } from './castaim_slimshi.js';
@@ -810,7 +810,7 @@ export function createFlyMode(game) {
               fx.splash(end.x, end.z, entryScale);
               water.addRipple(end.x, end.z, entryScale);
             }
-            sfx.plop(flyKind === 'streamer' ? 0.20 : flyKind === 'nymph' ? 0.11 : 0.05);
+            sfx.waterEntry({ weightG: flyMassG, pan: panFromWorld(game, end.x, end.z), kind: 'fly' });
             bus.emit('hint', 'flyDrift');
           }
         }

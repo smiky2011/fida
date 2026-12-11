@@ -446,6 +446,7 @@ export function installWayfindingSlimshi(ui, game) {
         'data-wf-dest': id,
         role: 'listitem',
         onclick: () => {
+          try { sfx.navTick && sfx.navTick(); } catch (_) { /* ignore */ }
           closeOmni();
           ui.jumpTo(id);
         }
@@ -473,6 +474,7 @@ export function installWayfindingSlimshi(ui, game) {
     ui.omniNavOpen = actuallyOpen;
     const want = force == null ? !actuallyOpen : !!force;
     if (!want) { closeOmni(); return; }
+    try { sfx.navTick && sfx.navTick(); } catch (_) { /* ignore */ }
     paintOmni();
   };
 
@@ -487,7 +489,6 @@ export function installWayfindingSlimshi(ui, game) {
       onclick: (e) => {
         e.preventDefault();
         e.stopPropagation();
-        sfx.click && sfx.click();
         ui.toggleOmniNav(true);
       }
     }, zh ? '🧭 切换去 ▾' : '🧭 Go ▾'));
