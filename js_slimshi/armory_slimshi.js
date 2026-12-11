@@ -237,6 +237,10 @@ function ensureArmoryStyles() {
       padding: 0 46px 7px 2px;
       border-bottom: 1px solid rgba(18, 40, 62, 0.08);
     }
+    .arm-wf-ctxbar {
+      flex: 0 0 auto;
+      padding: 0 46px 8px 2px;
+    }
     .arm-title-wrap {
       display: flex;
       align-items: baseline;
@@ -3227,7 +3231,13 @@ export function openArmory(ui, game, opts = {}, initialCat = '') {
       if (activeArmoryTour && activeArmoryTour.active) activeArmoryTour.end(false);
       activeArmoryTour = null;
     };
-    root.append(headHost, topChrome, splitWrap);
+    const wfBar = h('div', { class: 'fida-wf-ctxbar arm-wf-ctxbar' },
+      h('button', { type: 'button', class: 'fida-wf-ctx', 'data-wf-jump': 'spots', onclick: () => ui.jumpTo && ui.jumpTo('spots') }, Z('📍 换钓场·钓法', '📍 Change swim')),
+      h('button', { type: 'button', class: 'fida-wf-ctx', 'data-wf-jump': 'dex', onclick: () => ui.jumpTo && ui.jumpTo('dex') }, Z('📖 图鉴查目标鱼饵', '📖 Dex for bait')),
+      h('button', { type: 'button', class: 'fida-wf-ctx', 'data-wf-jump': 'pets', onclick: () => ui.jumpTo && ui.jumpTo('pets') }, Z('🐾 岸边陪钓萌宠', '🐾 Shore pet')),
+      h('button', { type: 'button', class: 'fida-wf-ctx', 'data-wf-jump': 'wealth', onclick: () => ui.jumpTo && ui.jumpTo('wealth', { tab: 'boutique' }) }, Z('💰 赚金币/精品坊', '💰 Coins & boutique'))
+    );
+    root.append(headHost, wfBar, topChrome, splitWrap);
 
     function applySearchFilter() {
       const q = searchQuery;

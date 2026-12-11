@@ -23,7 +23,7 @@ import { buildFish } from './fish_slimshi.js';
 import { finishSpot, setWorldQuality } from './optimize_slimshi.js';
 import { SPECIES as SPECIES_REF } from './content_slimshi.js';
 import { buildPet, disposePetInstance } from './critters_slimshi.js';
-import { getActivePetId } from './profile_slimshi.js';
+import { getActivePetId, isShorePetOn } from './profile_slimshi.js';
 
 /* Find where the ground crosses the water line walking along +z at a given x. */
 function findShore(h, x, z0 = -40, z1 = 40) {
@@ -3921,6 +3921,10 @@ function detachBanksidePet() {
 
 function rebuildBanksidePet(spot) {
   if (!spot || !spot.root) return;
+  if (typeof isShorePetOn === 'function' && !isShorePetOn()) {
+    detachBanksidePet();
+    return;
+  }
   const wantId = getActivePetId() || 'shiba';
   if (bankPet && bankPetId === wantId && bankPet.group && bankPet.group.parent === spot.root) {
     placeBanksidePet(spot);

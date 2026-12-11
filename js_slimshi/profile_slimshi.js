@@ -1665,8 +1665,23 @@ export function ensurePets(p = profile) {
   unlocked.shiba = true;
   let active = prev && typeof prev.active === 'string' ? prev.active : 'shiba';
   if (!PET_COMPANIONS[active]) active = 'shiba';
-  p.pets = { unlocked, active };
+  const shoreOn = !(prev && prev.shoreOn === false);
+  p.pets = { unlocked, active, shoreOn };
   return p;
+}
+
+export function isShorePetOn(p = profile) {
+  ensurePets(p);
+  return p.pets.shoreOn !== false;
+}
+
+export function setShorePetOn(on, p = profile) {
+  ensurePets(p);
+  p.pets.shoreOn = !!on;
+  save();
+  bus.emit('pet-changed', getActivePetId(p));
+  bus.emit('pet-shore-toggled', p.pets.shoreOn);
+  return p.pets.shoreOn;
 }
 
 export function syncPetUnlocks(p = profile) {

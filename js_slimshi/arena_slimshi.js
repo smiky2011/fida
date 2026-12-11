@@ -29,7 +29,7 @@ function injectArenaStyles() {
   const st = document.createElement('style');
   st.id = ARENA_STYLE_ID;
   st.textContent = `
-    #arena-room-slimshi.arena-paper{display:flex;flex-direction:column;gap:12px;max-width:min(980px,100%);}
+    #arena-modal-slimshi.arena-paper,#arena-room-slimshi.arena-paper{display:flex;flex-direction:column;gap:12px;max-width:min(980px,100%);}
     .arena-kicker{font-size:12px;font-weight:700;color:#7a5418;letter-spacing:.06em;text-transform:uppercase}
     .arena-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:10px;padding:12px 14px;border-radius:18px;background:linear-gradient(135deg,#fff9f0 0%,#edf6ff 58%,#eef9f2 100%);border:1px solid rgba(183,139,71,.24)}
     .arena-head h2{margin:0;font:700 24px/1.1 var(--serif);color:#16334d}
@@ -711,7 +711,7 @@ export function createArenaSystem({ game, ui, social, apiCall, refreshMe }) {
     }
     state.modal = {};
     state.modal.close = ui.modal((paper, close) => {
-      paper.id = 'arena-room-slimshi';
+      paper.id = 'arena-modal-slimshi';
       paper.classList.add('arena-paper');
       const body = h('div', {});
       state.modal = { paper, close, body };

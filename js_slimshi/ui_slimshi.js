@@ -23,7 +23,8 @@ import {
   lineFor, sellValue, chumValue, applyChoice, answerReview, nextReview, resetProfile,
   rarityOf, checkAchievements, dishBuffOf, activeMealBuff, grantMealBuff,
   hostBanquetReward, sellDeadAll, chumDeadAll, removeDeadCatch, isHandsOptedIn,
-  PET_COMPANIONS, PET_COMPANION_IDS, isPetUnlocked, unlockPetWithCoins, getActivePetId, setActivePetId
+  PET_COMPANIONS, PET_COMPANION_IDS, isPetUnlocked, unlockPetWithCoins, getActivePetId, setActivePetId,
+  isShorePetOn, setShorePetOn
 } from './profile_slimshi.js';
 import { sfx, setSound, initAudio } from './audio_slimshi.js';
 import { baitBucket, openBucket, openBaitShop, openRodShop, dexBaits } from './bait_slimshi.js';
@@ -32,6 +33,7 @@ import { createFightHud } from './fighthud_slimshi.js';
 import { createCoach, COACH } from './coach_slimshi.js';
 import { createHudPods } from './hudpods_slimshi.js';
 import { createRail } from './rail_slimshi.js';
+import { installWayfindingSlimshi } from './wayfinding_slimshi.js';
 import { createLayout, rect, rectOf, gaps, centred, scanEdgeSlot, hudZoomOf, applyHudPos, pageCssZoomOf } from './layout_slimshi.js';
 import { createMobileRig } from './mobile_slimshi.js';
 import { createIzakaya } from './izakaya_slimshi.js';
@@ -922,7 +924,7 @@ export function createUI(game, engine) {
     }
     renderSide();
     buildArt();
-    setScreen(h('div', { class: 'screen', id: 'map' }, sheet, side));
+    setScreen(h('div', { class: 'screen', id: 'map', 'data-wf-screen': 'spots' }, sheet, side));
     void showCuteSceneLoader({
       id: 'map',
       title: zh ? '山水沙盘铺展中 · 小锦鲤正在探路…' : 'Unfolding 3D Swim Diorama · Little Koi Scouting…',
@@ -1727,7 +1729,7 @@ export function createUI(game, engine) {
     const polarizedChip = (fishing || game.modeId === 'raid')
       ? h('button', {
         class: `chip pol-toggle ${game.polarized ? 'on' : ''}`,
-        title: zh ? '偏振墨镜（快捷键 G）：压暗水面反光，看清水下鱼影与草边' : 'Polarized sunglasses (Key G): cut surface glare to spot fish & cover',
+        title: zh ? '偏振墨镜（快捷键 Shift+G）：压暗水面反光，看清水下鱼影与草边' : 'Polarized sunglasses (Shift+G): cut surface glare to spot fish & cover',
         onclick: () => { sfx.click(); if (game.setPolarized) game.setPolarized(!game.polarized); renderWhere(); }
       }, zh ? (game.polarized ? '偏振:开' : '偏振镜') : (game.polarized ? 'Polar:On' : 'Polar'))
       : null;
@@ -1756,13 +1758,31 @@ export function createUI(game, engine) {
       }
     }, tlFolded ? '▾' : '▴');
 
+    const petDef = PET_COMPANIONS[getActivePetId()] || PET_COMPANIONS.shiba;
+    const petOn = typeof isShorePetOn === 'function' ? isShorePetOn() : true;
+    const petPill = !tlFolded ? h('button', {
+      type: 'button',
+      class: 'chip fida-wf-petpill',
+      'data-wf-jump': 'pets',
+      title: zh ? '打开萌宠坊，切换岸边陪钓' : 'Open pet wardrobe / shore companion',
+      onclick: (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        sfx.click();
+        if (ui.jumpTo) ui.jumpTo('pets');
+        else ui.openPetWardrobe();
+      }
+    }, zh
+      ? `🐾 ${petDef.zh}${petOn ? '陪钓' : '未出战'} ▸`
+      : `🐾 ${petDef.en}${petOn ? '' : ' off'} ▸`) : null;
+
     put(where,
       h('div', { class: 'where-head' },
         h('div', { class: 'name' }, tlFolded ? `📍 ${swimName} · ${modeShort(game.modeId)}` : swimName),
         tlFoldBtn),
       !tlFolded && h('div', { class: 'chips' },
         h('span', { class: 'chip clockchip', title: zh ? '钓场时刻（设置里可调一天时长）' : 'Time at the swim (day length in Settings)' }, clockText()),
-        methods, rig, neighborZoneChip, seaStationChip, seaZoneChip, tackleChip, pipChip, polarizedChip));
+        petPill, methods, rig, neighborZoneChip, seaStationChip, seaZoneChip, tackleChip, pipChip, polarizedChip));
     bumpHudGeom();
   }
 
@@ -1805,7 +1825,7 @@ export function createUI(game, engine) {
   }
 
   /* ---------- semantic action blocks (zero "More" menus, unified 1-door "渔具" hub) ----------
-     metabar (top-right utility pill): [换钓点] · [拍照] · [设置]
+     metabar (top-right utility pill): [导航] · [净屏] · [操控] · [换钓点] · [拍照] · [设置]
      rail    (right-edge 2 blocks):
        1. g-fish (作钓与渔具组): [渔具 (我的/商店全品类)] · [打窝(N)] · [雷管(N)]
        2. g-grow (收获与养成组): [鱼塘/缸] · [图鉴] · [任务/赛] · [钓赛] · [质检] */
@@ -1835,6 +1855,14 @@ export function createUI(game, engine) {
   };
   ui.openWealthHub = (tab = 'all') => openWealthHub({ ui, game, initialTab: tab });
   rail.add({ id: 'armory', group: 'fish', order: 10, icon: ICON.tackle, label: () => (zhNow() ? '渔具' : 'Gear & Shop'), count: () => baitBucket.total() || null, run: () => ui.armory('mine', 'all') });
+  rail.add({
+    id: 'pets',
+    group: 'fish',
+    order: 12,
+    icon: '🐾',
+    label: () => (zhNow() ? '萌宠' : 'Pets'),
+    run: () => (ui.jumpTo ? ui.jumpTo('pets') : ui.openPetWardrobe())
+  });
   rail.add({
     id: 'wealth',
     group: 'grow',
@@ -1903,6 +1931,14 @@ export function createUI(game, engine) {
     label: ({ folded, zh }) => (zh ? (folded ? '展开 ❮' : '收纳 ❯') : (folded ? 'Expand ❮' : 'Tuck ❯'))
   });
 
+  metabar.add({
+    id: 'omninav',
+    group: 'sys',
+    order: 2,
+    icon: '🧭',
+    label: () => (zhNow() ? '导航' : 'Go'),
+    run: () => { if (ui.toggleOmniNav) ui.toggleOmniNav(); }
+  });
   metabar.add({
     id: 'zenhud',
     group: 'sys',
@@ -2587,6 +2623,8 @@ export function createUI(game, engine) {
     }
     let wardCleanup = () => {};
     modal((paper, close) => {
+      paper.id = 'fida-pet-wardrobe-slimshi';
+      paper.classList.add('fida-pet-ward-paper');
       paper.style.width = 'min(860px, 100%)';
       paper.append(h('h2', { style: { margin: '0 0 4px' } }, zh ? '🐾 萌宠坊' : '🐾 Pet Wardrobe'));
       paper.append(h('p', { style: { margin: '0 0 12px', fontSize: '13px', color: '#4a6580' } },
@@ -2816,6 +2854,40 @@ export function createUI(game, engine) {
         }
       };
       paintCards();
+
+      const shoreFoot = h('div', { class: 'fida-wf-pet-foot' });
+      const paintShoreFoot = () => {
+        const on = typeof isShorePetOn === 'function' ? isShorePetOn() : true;
+        shoreFoot.innerHTML = '';
+        shoreFoot.append(
+          h('button', {
+            type: 'button',
+            class: `btn ${on ? 'jade' : ''} fida-wf-shore-toggle`,
+            'data-wf-shore': on ? '1' : '0',
+            onclick: () => {
+              sfx.click && sfx.click();
+              if (typeof setShorePetOn === 'function') setShorePetOn(!on);
+              if (game.aq && game.aq.refreshPet) game.aq.refreshPet();
+              ui.toast(zh
+                ? (!on ? '🐾 岸边陪钓已开启，回岸即可看见萌宠。' : '🐾 岸边陪钓已关闭。')
+                : (!on ? '🐾 Shore companion on.' : '🐾 Shore companion hidden.'));
+              paintShoreFoot();
+            }
+          }, zh ? `🐾 岸边陪钓开关 · ${on ? '开' : '关'}` : `🐾 Shore pet · ${on ? 'On' : 'Off'}`),
+          h('button', {
+            type: 'button',
+            class: 'btn seal',
+            'data-wf-jump': 'hud',
+            onclick: () => {
+              sfx.click && sfx.click();
+              if (ui.jumpTo) ui.jumpTo('hud');
+              else close();
+            }
+          }, zh ? '🎣 立即回岸垂钓' : '🎣 Back to shore now')
+        );
+      };
+      paintShoreFoot();
+      paper.append(shoreFoot);
 
       const wrapClose = () => {
         live = false;
@@ -3230,6 +3302,11 @@ export function createUI(game, engine) {
         h('h2', {}, inTank ? (zh ? '🛡️ 室内生态巨缸' : '🛡️ Indoor Giant Tank') : (zh ? '🏡 私家鱼塘与待客席' : '🏡 Private Courtyard Pond')),
         h('button', {
           type: 'button',
+          class: 'fida-wf-omni-trigger',
+          onclick: (e) => { e.stopPropagation(); sfx.click && sfx.click(); ui.toggleOmniNav && ui.toggleOmniNav(true); }
+        }, zh ? '🧭 切换去 ▾' : '🧭 Go ▾'),
+        h('button', {
+          type: 'button',
           class: 'btn sm aq-tour-btn',
           onclick: () => { sfx.click && sfx.click(); startAqTour(); }
         }, zh ? '📖 导览' : '📖 Tour')
@@ -3320,12 +3397,40 @@ export function createUI(game, engine) {
         }, zh ? '📸 纪念摄影' : '📸 Photo'),
         !isFastProbeMode() && h('button', {
           type: 'button',
-          class: 'btn sm jade aq-pet-btn',
+          class: 'btn sm jade aq-pet-btn fida-wf-ctx',
+          'data-wf-jump': 'pets',
           onclick: () => {
             sfx.click && sfx.click();
-            ui.openPetWardrobe();
+            ui.jumpTo ? ui.jumpTo('pets') : ui.openPetWardrobe();
           }
-        }, zh ? '🐾 萌宠换装' : '🐾 Pets'),
+        }, zh ? '🐾 萌宠陪钓与换装' : '🐾 Pets'),
+        h('button', {
+          type: 'button',
+          class: 'btn sm fida-wf-ctx',
+          'data-wf-jump': 'cook',
+          onclick: () => {
+            sfx.click && sfx.click();
+            ui.jumpTo && ui.jumpTo('cook');
+          }
+        }, zh ? '🍳 选鱼去厨房' : '🍳 Cook'),
+        h('button', {
+          type: 'button',
+          class: 'btn sm fida-wf-ctx',
+          'data-wf-jump': 'social',
+          onclick: () => {
+            sfx.click && sfx.click();
+            ui.jumpTo ? ui.jumpTo('social') : (game.social && game.social.open && game.social.open());
+          }
+        }, zh ? '🏆 榜单·串门偷鱼' : '🏆 Boards'),
+        h('button', {
+          type: 'button',
+          class: 'btn sm seal fida-wf-ctx',
+          'data-wf-jump': 'hud',
+          onclick: () => {
+            sfx.click && sfx.click();
+            ui.jumpTo ? ui.jumpTo('hud') : close();
+          }
+        }, zh ? '🎣 回岸挥竿' : '🎣 Shore'),
         h('button', {
           type: 'button',
           class: 'btn sm seal',
@@ -3836,7 +3941,7 @@ export function createUI(game, engine) {
           row(Z('船钓晃动', 'Boat Motion'), seg([['comfort', Z('柔和防晕', 'Gentle')], ['steady', Z('极稳', 'Steady')], ['realistic', Z('真实海浪', 'Real Swell')]], profile.settings.seaMotion || 'comfort', (v) => { profile.settings.seaMotion = v; save(); })),
           row(Z('镜头震感', 'Camera Shake'), seg([['natural', Z('适中', 'Normal')], ['calm', Z('轻微', 'Subtle')], ['intense', Z('强烈', 'Strong')]], profile.settings.camShake || 'natural', (v) => { profile.settings.camShake = v; save(); })),
           row(Z('漂相特写窗', 'Close-up PiP'), seg([[true, Z('开启 (P)', 'On (P)')], [false, Z('关闭', 'Off')]], !!game.pipOn, (v) => { game.pipOn = v; renderWhere(); })),
-          row(Z('偏振墨镜', 'Polarized (G)'), seg([[true, Z('戴上 (G)', 'On (G)')], [false, Z('摘下', 'Off')]], !!game.polarized, (v) => { if (game.setPolarized) game.setPolarized(v); renderWhere(); })),
+          row(Z('偏振墨镜', 'Polarized (Shift+G)'), seg([[true, Z('戴上 (Shift+G)', 'On (Shift+G)')], [false, Z('摘下', 'Off')]], !!game.polarized, (v) => { if (game.setPolarized) game.setPolarized(v); renderWhere(); })),
           row(Z('持竿手部', 'Hands'), seg(
             [['off', Z('隐藏', 'Hidden')], ['glove', Z('半指手套', 'Gloves')], ['bare', Z('素手', 'Bare')]],
             !(game.isHandsEnabled ? game.isHandsEnabled() : isHandsOptedIn(profile)) ? 'off' : (profile.settings.handStyle || 'glove'),
@@ -5149,7 +5254,9 @@ export function createUI(game, engine) {
 
   ui.layout = layout;          // the dev panel and the probes can see where each piece looked
   ui.renderAll = renderAll;
+  ui.renderWhere = renderWhere;
   // another module changed what is in the bag or in hand
   ui.refresh = () => { renderWhere(); renderLedger(); renderRail(); };
+  installWayfindingSlimshi(ui, game);
   return ui;
 }

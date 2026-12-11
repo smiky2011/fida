@@ -730,6 +730,12 @@ export function injectDexGuideStyles() {
       gap: 10px;
       overflow: hidden;
     }
+    #ui .modal > .paper.fida-dex-paper > .fida-wf-chrome,
+    #ui .modal > .paper.fida-dex-paper > .fida-wf-ctxbar,
+    #ui .modal > .paper.fida-dex-paper > .dg-wf-ctxbar {
+      flex: 0 0 auto;
+      max-height: 84px;
+    }
     #ui .modal > .paper.fida-dex-paper > .x {
       position: absolute;
       float: none;
@@ -2817,7 +2823,13 @@ export function createDexGuide(game, ui) {
       const facetsEl = elH('div', { class: 'dg-facets' });
       const bodyHost = elH('div', { style: { display: 'contents' } });
 
-      paper.append(banner, facetsEl, bodyHost);
+      const wfDexBar = elH('div', { class: 'fida-wf-ctxbar dg-wf-ctxbar' },
+        elH('button', { type: 'button', class: 'fida-wf-ctx', 'data-wf-jump': 'spots', onclick: () => ui.jumpTo && ui.jumpTo('spots') }, zh ? '📍 选钓场' : '📍 Pick swim'),
+        elH('button', { type: 'button', class: 'fida-wf-ctx', 'data-wf-jump': 'armory', onclick: () => ui.jumpTo && ui.jumpTo('armory') }, zh ? '🧰 配渔具拟饵' : '🧰 Rig tackle'),
+        elH('button', { type: 'button', class: 'fida-wf-ctx', 'data-wf-jump': 'aquarium', onclick: () => ui.jumpTo && ui.jumpTo('aquarium') }, zh ? '🏡 看鱼池活体' : '🏡 Live pond'),
+        elH('button', { type: 'button', class: 'fida-wf-ctx', 'data-wf-jump': 'pets', onclick: () => ui.jumpTo && ui.jumpTo('pets') }, zh ? '🐾 陪钓萌宠' : '🐾 Shore pet')
+      );
+      paper.append(banner, wfDexBar, facetsEl, bodyHost);
 
       const jumpToSpecies = (spId) => {
         if (!SPECIES[spId]) return;
@@ -3051,6 +3063,7 @@ export function createDexGuide(game, ui) {
         const biomeDef = ECO_CATS.find((c) => c.id === biome) || ECO_CATS[1];
 
         detailCol.innerHTML = '';
+        detailCol.setAttribute('data-species-id', id);
         // Re-trigger gentle entrance animation
         detailCol.style.animation = 'none';
         void detailCol.offsetWidth;
@@ -3389,7 +3402,36 @@ export function createDexGuide(game, ui) {
             }
           }, zh ? '← 返回鱼群列表' : '← Back to Gallery'));
         }
-        detailCol.append(hero, spotSec, hydroSec, baitSec, dishSec);
+        const saltScene = (() => {
+          const where = sp.where || {};
+          const saltW = (Number(where.coast) || 0) + (Number(where.harbor) || 0);
+          const freshW = Object.entries(where).reduce((s, [k, w]) => s + ((k === 'coast' || k === 'harbor') ? 0 : (Number(w) || 0)), 0);
+          return saltW > 0 && saltW >= freshW ? 'tank_salt' : 'pond';
+        })();
+        const wfSpeciesActs = elH('div', { class: 'fida-wf-dex-acts fida-wf-ctxbar' },
+          elH('button', {
+            type: 'button',
+            class: 'fida-wf-ctx fida-wf-ctx-strong',
+            'data-wf-jump': 'spots',
+            'data-wf-habitat': id,
+            onclick: () => {
+              if (typeof ui.jumpToHabitat === 'function') ui.jumpToHabitat(id);
+              else if (primaryTarget && typeof ui.go === 'function') {
+                closeDex();
+                ui.go(primaryTarget[0], bestModeAtSpot(id, sp, spotMap.get(primaryTarget[0])));
+              } else if (ui.jumpTo) ui.jumpTo('spots');
+            }
+          }, zh ? '📍 前往高发钓场' : '📍 Go to prime swim'),
+          elH('button', {
+            type: 'button', class: 'fida-wf-ctx', 'data-wf-jump': 'armory',
+            onclick: () => ui.jumpTo ? ui.jumpTo('armory') : (closeDex(), ui.armory && ui.armory())
+          }, zh ? '🧰 配对口钓具' : '🧰 Match tackle'),
+          elH('button', {
+            type: 'button', class: 'fida-wf-ctx', 'data-wf-jump': 'aquarium',
+            onclick: () => ui.jumpTo ? ui.jumpTo('aquarium', { scene: saltScene }) : (closeDex(), ui.aquarium && ui.aquarium())
+          }, zh ? '🏡 去鱼池/海缸观赏' : '🏡 View in pond/tank')
+        );
+        detailCol.append(hero, wfSpeciesActs, spotSec, hydroSec, baitSec, dishSec);
       }
 
       function curioCountFor(item) {

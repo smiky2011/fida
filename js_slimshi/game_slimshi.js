@@ -2397,7 +2397,8 @@ export function createGame(engine, input) {
         bus.emit('pip-toggled', game.pipOn);
       }
       if (!typing && !game.paused && inp.hit('KeyG')) {
-        game.setPolarized(!game.polarized);
+        const shifted = inp.keys && (inp.keys.has('ShiftLeft') || inp.keys.has('ShiftRight'));
+        if (shifted) game.setPolarized(!game.polarized);
       }
     }
     // the drag can be set at any time, not only with a fish on: it is the reel's setting, and a
