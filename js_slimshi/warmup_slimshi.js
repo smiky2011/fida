@@ -9,7 +9,7 @@
 
 import * as THREE from 'three';
 import { bus } from './core_slimshi.js';
-import { SPECIES, SPECIALS, JUNK, BAITFISH, tackleFor } from './content_slimshi.js';
+import { SPECIES, SPECIALS, JUNK, BAITFISH, SPOTS, tackleFor } from './content_slimshi.js';
 import {
   buildFish,
   warmFishLook,
@@ -34,6 +34,41 @@ const SEAFOOD_POOL_LOOKS = [...new Set([
     .map((sp) => (SEAFOOD_LOOKS[sp.look] ? sp.look : (SEAFOOD_LOOKS[sp.id] ? sp.id : sp.look)))
     .filter(Boolean)
 ])];
+const SEAFOOD_LOOK_SET = new Set(SEAFOOD_POOL_LOOKS);
+const KNOWN_SPOT_IDS = new Set((SPOTS || []).map((s) => s && s.id).filter(Boolean));
+
+/* Seafood looks that can actually be hooked at a swim (SPECIES.where[spotId] > 0, e.g. prawn ->
+   'shrimp' at ditch/reservoir, crab/squid only at harbor/coast). Unknown swims fall back to all.
+   Live bait, bucket, aquarium & dev targets are added separately by looksForSpot(). */
+function seafoodLooksForSpot(spotId) {
+  if (!spotId || !KNOWN_SPOT_IDS.has(spotId)) return SEAFOOD_POOL_LOOKS.slice();
+  const out = new Set();
+  for (const sp of Object.values(SPECIES)) {
+    if (!sp || !sp.look || !SEAFOOD_LOOK_SET.has(sp.look)) continue;
+    if (((sp.where && sp.where[spotId]) || 0) > 0) out.add(sp.look);
+  }
+  return [...out];
+}
+
+// Cross-swim LRU fish pool: keep the looks of the last POOL_LRU_SPOTS swims (never evicting the
+// active swim's looks), capped at POOL_LRU_MAX_FISH free instances; evicted looks are disposed.
+const POOL_LRU_SPOTS = 2;
+const POOL_LRU_MAX_FISH = 96;
+
+/* Identity of a draw as the program cache & VBO upload see it: same geometry + material version +
+   object flags => already compiled & micro-drawn, no need to compile it again. */
+function drawKeyOf(o) {
+  const mats = Array.isArray(o.material) ? o.material : [o.material];
+  return `${o.geometry ? o.geometry.uuid : '-'}|${mats.map((m) => (m ? `${m.uuid}:${m.version}` : '-')).join(',')}|`
+    + `${o.isInstancedMesh ? 1 : 0}${o.isSkinnedMesh ? 1 : 0}${o.isPoints ? 1 : 0}${o.isLine ? 1 : 0}`
+    + `${o.receiveShadow ? 1 : 0}${o.castShadow ? 1 : 0}${o.instanceColor ? 1 : 0}`;
+}
+
+// Program cache keys (three r160 getParameters) only distinguish "no RT / XR RT" from "any RT":
+// MSAA vs flat offscreen RTs compile to identical programs, so a second compile is redundant.
+function sameProgramTarget(a, b) {
+  return !!(a && b && !a.isXRRenderTarget && !b.isXRRenderTarget);
+}
 
 const BIG_FIRST = new Set([
   'bluefin', 'giant', 'marlin', 'yellowtail', 'grouper',
@@ -80,7 +115,7 @@ function disableFrustumCull(root) {
   return root;
 }
 
-function addBorrowedProxies(targetGroup, sourceRoot, { allowTransmission = true, fallbackInstMat = null } = {}) {
+function addBorrowedProxies(targetGroup, sourceRoot, { allowTransmission = true, fallbackInstMat = null, skip = null, onSource = null } = {}) {
   const proxies = [];
   if (!sourceRoot) return proxies;
   sourceRoot.traverse((o) => {
@@ -88,6 +123,7 @@ function addBorrowedProxies(targetGroup, sourceRoot, { allowTransmission = true,
     const mats = Array.isArray(o.material) ? o.material : [o.material];
     if (mats.some((m) => !m || m.visible === false)) return;
     if (!allowTransmission && mats.some((m) => m && m.transmission > 0)) return;
+    if (skip && skip(o)) return;
     let proxy = null;
     if (o.isPoints) {
       proxy = new THREE.Points(o.geometry, o.material);
@@ -117,6 +153,7 @@ function addBorrowedProxies(targetGroup, sourceRoot, { allowTransmission = true,
       proxy.frustumCulled = false;
       targetGroup.add(proxy);
       proxies.push(proxy);
+      if (onSource) onSource(o);
     }
   });
   return proxies;
@@ -201,6 +238,18 @@ export function createWarmup(game, engine) {
   let scansReadyAtCompile = false;
   let heavyFrameId = -1;
   let heavyFrameMs = 0;
+  let activeWarmSpotId = '';
+  // LRU bookkeeping: lookId -> spotSeq of the last swim that needed it
+  let spotSeq = 0;
+  const lookLastSpotSeq = new Map();
+  // draw keys (geometry+material+flags) of game.scene objects compiled & micro-drawn by compile-main
+  let mainDrawKeys = null;
+  // Deferred sibling-method rigs (post-curtain idle frames), with their own epoch & anchor
+  let sibEpoch = 0;
+  let sibDoneKey = '';
+  let sibJob = null;
+  let liveSiblingAnchor = null;
+  let retiredSiblingAnchor = null;
 
   const status = {
     spotId: null,
@@ -261,7 +310,7 @@ export function createWarmup(game, engine) {
       ids.add('bluefin');
       ids.add('giant');
     }
-    for (const sl of SEAFOOD_POOL_LOOKS) ids.add(sl);
+    for (const sl of seafoodLooksForSpot(activeWarmSpotId)) ids.add(sl);
     if (dev.nextSpecies && SPECIES[dev.nextSpecies]) ids.add(SPECIES[dev.nextSpecies].look);
     if (profile.devTarget && SPECIES[profile.devTarget.id]) ids.add(SPECIES[profile.devTarget.id].look);
     const arr = [...ids];
@@ -373,14 +422,55 @@ export function createWarmup(game, engine) {
     return out;
   }
 
-  function clearFishPool() {
-    for (const [key] of readyPool.entries()) {
-      if (key === '__shiba' || (typeof key === 'string' && key.startsWith('__junk:'))) continue;
-      readyPool.delete(key);
-    }
+  function stampLooks(lookIds) {
+    for (const lk of lookIds) if (lk) lookLastSpotSeq.set(lk, spotSeq);
+  }
+
+  function evictPoolLook(lookId) {
+    readyPool.delete(lookId);
     for (const meta of pooledFish.values()) {
-      if (meta.permanent) continue;
-      meta.stale = true;
+      if (!meta.permanent && meta.lookId === lookId) meta.stale = true;
+    }
+    lookLastSpotSeq.delete(lookId);
+  }
+
+  /* Cross-swim LRU instead of a full wipe: looks shared with (or recently used by) the last
+     POOL_LRU_SPOTS swims stay pooled & warm, everything else is marked stale and disposed by
+     purgeStaleFreeFish() once compile-main has the new swim's programs (or on releaseFish()). */
+  function retainFishPoolLRU(currentLooks) {
+    spotSeq++;
+    stampLooks(currentLooks);
+    const current = new Set(currentLooks);
+    const minSeq = spotSeq - (POOL_LRU_SPOTS - 1);
+    const freeByLook = new Map();
+    for (const [, meta] of pooledFish.entries()) {
+      if (meta.permanent || meta.stale) continue;
+      // in-flight fish borrowed by the previous swim are not reused: drop them on release
+      if (meta.busy) { meta.stale = true; continue; }
+      freeByLook.set(meta.lookId, (freeByLook.get(meta.lookId) || 0) + 1);
+    }
+    const evict = new Set();
+    for (const lk of freeByLook.keys()) {
+      if (current.has(lk)) continue;
+      if ((lookLastSpotSeq.get(lk) ?? -Infinity) < minSeq) evict.add(lk);
+    }
+    let total = 0;
+    for (const [lk, n] of freeByLook.entries()) if (!evict.has(lk)) total += n;
+    if (total > POOL_LRU_MAX_FISH) {
+      const older = [...freeByLook.keys()]
+        .filter((lk) => !current.has(lk) && !evict.has(lk))
+        .sort((a, b) => (lookLastSpotSeq.get(a) ?? -Infinity) - (lookLastSpotSeq.get(b) ?? -Infinity));
+      for (const lk of older) {
+        if (total <= POOL_LRU_MAX_FISH) break;
+        evict.add(lk);
+        total -= freeByLook.get(lk) || 0;
+      }
+    }
+    for (const lk of evict) evictPoolLook(lk);
+    // ready lists must only hold free, non-stale fish
+    for (const [lk, list] of readyPool.entries()) {
+      const kept = list.filter((f) => { const m = pooledFish.get(f); return m && !m.stale && !m.busy; });
+      if (kept.length !== list.length) readyPool.set(lk, kept);
     }
   }
 
@@ -595,7 +685,7 @@ export function createWarmup(game, engine) {
     for (const sp of Object.values(SPECIES)) {
       if (sp.where && (sp.where[spotId] || 0) > 0 && sp.look) set.add(sp.look);
     }
-    for (const sl of SEAFOOD_POOL_LOOKS) set.add(sl);
+    for (const sl of seafoodLooksForSpot(spotId)) set.add(sl);
     if (SPECIALS.shiba && SPECIALS.shiba.where && SPECIALS.shiba.where[spotId]) set.add('bluefin');
     if (SPECIALS.lurker && SPECIALS.lurker.where && SPECIALS.lurker.where[spotId]) set.add('giant');
 
@@ -655,7 +745,158 @@ export function createWarmup(game, engine) {
     }
   }
 
-  let activeWarmSpotId = '';
+  /* ---------- deferred sibling-method rigs (post-curtain idle frames) ----------
+     Multi-method swims (ditch/reservoir/surge: tai+lure, stream: fly+lure) used to build & compile
+     the non-active methods' rod/reel/float/lure under the arrival curtain. They now warm on idle
+     play frames, one small step per tick, off the main warmup state machine (stage/ready/gen stay
+     untouched), never during an action, with their own epoch & anchor (disposed when replaced). */
+  function buildSiblingRig(holder, spotDef, sibMode) {
+    try {
+      const tk = tackleFor(spotDef.id, sibMode);
+      if (tk && tk.rod) {
+        const rs = rodFor(sibMode, tk.rod);
+        const r = createRod(sibMode === 'tai' ? { ...rs, handle: 0.42 } : rs);
+        holder.add(r.group);
+      }
+      if (sibMode === 'tai') {
+        const fl = createFloat((profile.settings && profile.settings.floatSkin) || 'ry');
+        const baitKind = profile.bait === 'corn' ? 'corn' : profile.bait === 'worm' ? 'worm' : profile.bait === 'red' ? 'red' : 'dough';
+        holder.add(fl.group, hookBait(baitKind), hookMesh(0.95), splitShot(), createLeader(0xe8efe8, 0.4).mesh);
+      } else if (sibMode === 'lure') {
+        const lureObj = createLure(profile.lure || 'minnow');
+        const rl = reelFor((profile.reel && profile.reel[spotDef.id]) || 'spin');
+        holder.add(lureObj.group || lureObj, rl.group);
+      }
+    } catch (_) { /* ignore sibling proxy fallback */ }
+  }
+
+  function siblingWarmKey() {
+    const def = game.spotDef;
+    return `${(def && def.id) || ''}|${game.modeId || ''}|${sibEpoch}`;
+  }
+
+  function disposeSiblingJob(job) {
+    if (!job || job.disposed) return;
+    job.disposed = true;
+    if (job.cleanShadowRig) { try { job.cleanShadowRig(); } catch (_) {} job.cleanShadowRig = null; }
+    if (job.sibScene) job.sibScene.clear();
+    releaseAnchor({ roots: job.holder ? [job.holder] : [], mats: job.shadowMats || [] });
+  }
+
+  function abortSiblingJob() {
+    if (!sibJob) return;
+    const job = sibJob;
+    sibJob = null;
+    disposeSiblingJob(job);
+  }
+
+  // Full reschedule (new swim / quality): stop any pending sibling warm and retire the live anchor; it is
+  // released once compile-main of the new swim lands, so shared programs are not torn down & rebuilt.
+  function retireSiblingWarm() {
+    sibEpoch++;
+    abortSiblingJob();
+    if (liveSiblingAnchor) {
+      releaseAnchor(retiredSiblingAnchor);
+      retiredSiblingAnchor = liveSiblingAnchor;
+      liveSiblingAnchor = null;
+    }
+  }
+
+  function releaseRetiredSiblingAnchor() {
+    if (!retiredSiblingAnchor) return;
+    releaseAnchor(retiredSiblingAnchor);
+    retiredSiblingAnchor = null;
+  }
+
+  function pumpSiblingWarm() {
+    if (game.warmingCurtain || game.state !== 'play' || game.liveBakeActive) return;
+    if (typeof game.isActiveAction === 'function' && game.isActiveAction()) return;
+    if (!renderer || typeof renderer.compile !== 'function') return;
+    const def = game.spotDef;
+    const key = siblingWarmKey();
+    if (sibJob && sibJob.key !== key) abortSiblingJob();
+    if (!sibJob) {
+      if (key === sibDoneKey) return;
+      const modes = def && Array.isArray(def.modes) ? def.modes.filter((m) => m !== game.modeId) : [];
+      if (!def || def.id !== activeWarmSpotId || modes.length === 0) {
+        sibDoneKey = key;
+        return;
+      }
+      sibJob = { key, spotDef: def, modes, holder: new THREE.Group(), tex: [], phase: 'build', pending: 0 };
+    }
+    const job = sibJob;
+    if (job.phase === 'build') {
+      // one sibling method per idle tick
+      const sibMode = job.modes.shift();
+      if (sibMode) {
+        const before = job.holder.children.length;
+        buildSiblingRig(job.holder, job.spotDef, sibMode);
+        if (job.holder.children.length > before) collectTexturesFromObject(job.holder, job.tex);
+      }
+      // compile first (programs are created synchronously at compile(), so they land within the first
+      // few post-curtain ticks, well before any hook); texture uploads trail while the async link polls
+      if (job.modes.length === 0) job.phase = job.holder.children.length > 0 ? 'compile-main' : 'finish';
+      return;
+    }
+    if (job.phase === 'compile-main') {
+      ensureHelpers();
+      const allowTx = !!(engine.quality && engine.quality.transmission);
+      job.sibScene = new THREE.Scene();
+      addBorrowedProxies(job.sibScene, job.holder, { allowTransmission: allowTx, fallbackInstMat: unitInstMat });
+      if (job.sibScene.children.length === 0) { job.phase = 'finish'; return; }
+      // Same targets as refreshLandingAndModeShaders(): lights/fog/env come from game.scene itself
+      const camAll = syncCompileCamera();
+      const mainMsaaRT = (engine.renderPass && engine.renderPass.sceneMsaaRT) || (engine.composer && engine.composer.readBuffer) || rtMsaa;
+      job.pending++;
+      job.phase = 'compile-shadow';
+      compileAsyncWithRT(job.sibScene, camAll, game.scene, mainMsaaRT).catch(() => {}).finally(() => { job.pending--; });
+      return;
+    }
+    if (job.phase === 'compile-shadow') {
+      const { shadowScene, mats, cleanShadowRig } = buildShadowWarmScene(job.sibScene, game.scene);
+      job.shadowScene = shadowScene;
+      job.shadowMats = mats;
+      job.cleanShadowRig = cleanShadowRig;
+      job.pending++;
+      job.phase = 'upload';
+      compileAsyncWithRT(shadowScene, syncCompileCamera(), shadowScene, rtShadow).catch(() => {}).finally(() => { job.pending--; });
+      return;
+    }
+    if (job.phase === 'upload') {
+      if (job.tex.length > 0) {
+        const limit = Math.max(2, warmupProfile().texUploadsPerTick);
+        for (let i = 0; i < limit && job.tex.length > 0; i++) {
+          const t = job.tex.shift();
+          if (t && !uploadedTex.has(t)) { renderer.initTexture(t); uploadedTex.add(t); }
+        }
+        return;
+      }
+      if (job.pending > 0) return;
+      job.phase = 'draw';
+    }
+    if (job.phase === 'draw') {
+      // VBO upload + PSO prime for both sample counts, on an idle tick (never mid-action)
+      const cleanRig = mirrorSceneEnvAndLights(job.sibScene, game.scene, game.camera);
+      try {
+        microRender(job.sibScene, rtMsaa !== rtFlat ? [rtMsaa, rtFlat] : [rtFlat]);
+        if (job.shadowScene) microRender(job.shadowScene, [rtShadow]);
+      } catch (_) { /* ignore microRender edge cases */ }
+      cleanRig();
+      if (job.cleanShadowRig) { job.cleanShadowRig(); job.cleanShadowRig = null; }
+      const prev = liveSiblingAnchor;
+      liveSiblingAnchor = { roots: [job.holder], mats: job.shadowMats || [] };
+      releaseAnchor(prev);
+      job.disposed = true;
+      sibJob = null;
+      sibDoneKey = key;
+      return;
+    }
+    if (job.phase === 'finish') {
+      abortSiblingJob();
+      sibDoneKey = key;
+    }
+  }
+
   let asyncStageAt = 0;
   function scheduleSpot(spotId, force = false) {
     const spotKey = `${spotId}|${game.modeId || ''}`;
@@ -667,6 +908,8 @@ export function createWarmup(game, engine) {
       return;
     }
     // Same-spot method switch (e.g. tai <-> lure at reservoir): preserve warm 45-fish pool & only async-compile new rod/tackle!
+    // refreshLandingAndModeShaders() is the immediate fallback; the new sibling set is re-warmed on idle frames
+    // (pumpSiblingWarm keys on spot|mode, so a switch before the idle warm finished simply restarts it).
     if (!force && spotId === activeWarmSpotId && stage === 'done' && liveMainAnchor && liveRevealAnchor) {
       activeSpotKey = spotKey;
       syncDynamicLooks();
@@ -674,16 +917,20 @@ export function createWarmup(game, engine) {
       game.warmingCurtain = false;
       return;
     }
-    if (spotId !== activeWarmSpotId) clearFishPool();
+    const spotChanged = spotId !== activeWarmSpotId;
     activeWarmSpotId = spotId;
     gen++;
     closeDrawSession();
+    retireSiblingWarm();
+    mainDrawKeys = null;
     activeSpotKey = spotKey;
     waitFrames = Math.min(1, warmupProfile().settleFrames);
     spotLooks = looksForSpot(spotId);
     const poolTargets = activePoolLookIds();
-    // Ensure >= 2 pooled instances per seafood look immediately so even instant/manual sea casts have PoolMiss === 0
-    for (const sl of SEAFOOD_POOL_LOOKS) {
+    if (spotChanged) retainFishPoolLRU(poolTargets);
+    else stampLooks(poolTargets);
+    // Ensure >= 2 pooled instances per seafood look catchable here so even instant/manual casts have PoolMiss === 0
+    for (const sl of seafoodLooksForSpot(spotId)) {
       while (pooledCountForLook(sl) < 2) createPooledFish(sl);
     }
     // Phase 1 (`looks`): prime EVERY look (BIG_FIRST first!) with 1 pooled live fish + 1 reveal fish BEFORE shader compile
@@ -797,43 +1044,16 @@ export function createWarmup(game, engine) {
       }
     }
 
-    // Pre-warm sibling methods supported on multi-method swims (e.g. tai <-> lure <-> fly) so mid-spot setMode has NewProg === 0!
-    if (game.spotDef && Array.isArray(game.spotDef.modes) && game.spotDef.modes.length > 1) {
-      const sibHolder = new THREE.Group();
-      for (const sibMode of game.spotDef.modes) {
-        if (sibMode === game.modeId) continue;
-        try {
-          const tk = tackleFor(game.spotDef.id, sibMode);
-          if (tk && tk.rod) {
-            const rs = rodFor(sibMode, tk.rod);
-            const r = createRod(sibMode === 'tai' ? { ...rs, handle: 0.42 } : rs);
-            sibHolder.add(r.group);
-          }
-          if (sibMode === 'tai') {
-            const fl = createFloat((profile.settings && profile.settings.floatSkin) || 'ry');
-            const baitKind = profile.bait === 'corn' ? 'corn' : profile.bait === 'worm' ? 'worm' : profile.bait === 'red' ? 'red' : 'dough';
-            sibHolder.add(fl.group, hookBait(baitKind), hookMesh(0.95), splitShot(), createLeader(0xe8efe8, 0.4).mesh);
-          } else if (sibMode === 'lure') {
-            const lureObj = createLure(profile.lure || 'minnow');
-            const rl = reelFor((profile.reel && profile.reel[game.spotDef.id]) || 'spin');
-            sibHolder.add(lureObj.group || lureObj, rl.group);
-          }
-        } catch (_) { /* ignore sibling proxy fallback */ }
-      }
-      if (sibHolder.children.length > 0) {
-        ownedRoots.push(sibHolder);
-        const proxies = addBorrowedProxies(warmScene, sibHolder, {
-          allowTransmission: allowTx,
-          fallbackInstMat: unitInstMat
-        });
-        if (proxies.length === 0) warmScene.add(sibHolder);
-      }
-    }
+    // Sibling methods on multi-method swims (tai <-> lure <-> fly) are no longer built under the curtain:
+    // pumpSiblingWarm() builds & compiles them on post-curtain idle frames, so mid-spot setMode keeps NewProg === 0
+    // (refreshLandingAndModeShaders() covers a switch made before that idle warm finished).
 
     // Cover every mesh, InstancedMesh, Points and Line in game.scene (both hidden and off-frustum, all layers!)
+    const sceneSources = [];
     addBorrowedProxies(warmScene, game.scene, {
       allowTransmission: allowTx,
-      fallbackInstMat: unitInstMat
+      fallbackInstMat: unitInstMat,
+      onSource: (o) => sceneSources.push(o)
     });
 
     // Normal pre-pass material matching SoftGTAOPass
@@ -862,7 +1082,9 @@ export function createWarmup(game, engine) {
       compileAsyncWithRT(warmScene, camAll, game.scene, mainMsaaRT, myGen),
       compileAsyncWithRT(shadowScene, camAll, shadowScene, rtShadow, myGen)
     ];
-    if (mainMsaaRT !== rtFlat) {
+    // Flat vs MSAA offscreen RTs share program cache keys: only compile again for a non-equivalent target.
+    // (PSOs for both sample counts are still primed by microRender below.)
+    if (mainMsaaRT !== rtFlat && !sameProgramTarget(mainMsaaRT, rtFlat)) {
       mainCompileTasks.push(compileAsyncWithRT(warmScene, camAll, game.scene, rtFlat, myGen));
     }
 
@@ -882,6 +1104,7 @@ export function createWarmup(game, engine) {
       } catch (_) { /* ignore microRender edge cases */ }
       cleanMainRig();
       cleanShadowRig();
+      mainDrawKeys = new Set(sceneSources.map(drawKeyOf));
 
       const prevMain = liveMainAnchor;
       const prevShadow = liveShadowAnchor;
@@ -889,6 +1112,7 @@ export function createWarmup(game, engine) {
       liveShadowAnchor = { roots: [], mats: shadowMats };
       releaseAnchor(prevMain);
       releaseAnchor(prevShadow);
+      releaseRetiredSiblingAnchor();
       purgeStaleFreeFish();
 
       pendingMainDrawItems = [];
@@ -903,6 +1127,7 @@ export function createWarmup(game, engine) {
       cleanShadowRig();
       releaseAnchor({ roots: ownedRoots, mats: ownedMats });
       releaseAnchor({ roots: [], mats: shadowMats });
+      if (myGen === gen) releaseRetiredSiblingAnchor();
       purgeStaleFreeFish();
       if (myGen === gen) { stage = 'compile-reveal'; status.stage = stage; }
     });
@@ -959,7 +1184,7 @@ export function createWarmup(game, engine) {
       compileAsyncWithRT(postBlurScene, microCam, postBlurScene, rtFlat, myGen),
       compileAsyncWithRT(postMixScene, microCam, postMixScene, revMsaaRT, myGen)
     ];
-    if (revMsaaRT !== rtFlat) {
+    if (revMsaaRT !== rtFlat && !sameProgramTarget(revMsaaRT, rtFlat)) {
       revealCompileTasks.push(compileAsyncWithRT(warmReveal, game.reveal.camera, game.reveal.scene, rtFlat, myGen));
       revealCompileTasks.push(compileAsyncWithRT(postMixScene, microCam, postMixScene, rtFlat, myGen));
     }
@@ -1005,20 +1230,31 @@ export function createWarmup(game, engine) {
     if (!scansReadyAtCompile && spotScansReady() && game.spot && game.spot.root) {
       scansReadyAtCompile = true;
       const scanWarm = new THREE.Scene();
-      addBorrowedProxies(scanWarm, game.spot.root, {
-        allowTransmission: !!(engine.quality && engine.quality.transmission)
-      });
-      const cleanRig = mirrorSceneEnvAndLights(scanWarm, game.scene, game.camera);
+      // Only the scan meshes that arrived after compile-main (unseen geometry/material/flags) need a compile;
+      // everything else in game.spot.root was already compiled & micro-drawn by compile-main.
+      // Textures are still pre-uploaded from the WHOLE root (a scan may arrive as a .map swap on an existing material).
       const scanTex = [];
-      collectTexturesFromObject(scanWarm, scanTex);
+      collectTexturesFromObject(game.spot.root, scanTex);
       for (const t of scanTex) {
         if (!uploadedTex.has(t)) { renderer.initTexture(t); uploadedTex.add(t); }
       }
+      const seen = mainDrawKeys;
+      const scanProxies = addBorrowedProxies(scanWarm, game.spot.root, {
+        allowTransmission: !!(engine.quality && engine.quality.transmission),
+        skip: seen ? (o) => seen.has(drawKeyOf(o)) : null
+      });
+      if (scanProxies.length === 0) {
+        scanWarm.clear();
+        if (game.warmingCurtain) startDrawWarmup([], null, null);
+        else { stage = 'done'; status.stage = stage; status.ready = true; }
+        return;
+      }
+      const cleanRig = mirrorSceneEnvAndLights(scanWarm, game.scene, game.camera);
       const camAll = syncCompileCamera();
       stage = 'waiting-main';
       status.stage = stage;
       const tasks = [compileAsyncWithRT(scanWarm, camAll, game.scene, rtMsaa, myGen)];
-      if (rtMsaa !== rtFlat) tasks.push(compileAsyncWithRT(scanWarm, camAll, game.scene, rtFlat, myGen));
+      if (rtMsaa !== rtFlat && !sameProgramTarget(rtMsaa, rtFlat)) tasks.push(compileAsyncWithRT(scanWarm, camAll, game.scene, rtFlat, myGen));
       Promise.all(tasks).then(() => {
         try { microRender(scanWarm, rtMsaa !== rtFlat ? [rtMsaa, rtFlat] : [rtFlat]); } catch (_) {}
         cleanRig();
@@ -1232,6 +1468,7 @@ export function createWarmup(game, engine) {
 
   function warmSingleDynamicLook(lk) {
     if (!lk) return;
+    lookLastSpotSeq.set(lk, spotSeq);
     if (!warmedLooks.has(lk)) {
       const info = warmFishLook(lk, 1);
       warmedLooks.add(lk);
@@ -1295,6 +1532,9 @@ export function createWarmup(game, engine) {
     releaseAnchor(liveMainAnchor); liveMainAnchor = null;
     releaseAnchor(liveShadowAnchor); liveShadowAnchor = null;
     releaseAnchor(liveRevealAnchor); liveRevealAnchor = null;
+    retireSiblingWarm();
+    releaseRetiredSiblingAnchor();
+    mainDrawKeys = null;
     buildRenderTargets();
     if (game.spot && game.spot.id) scheduleSpot(game.spot.id, true);
   });
@@ -1380,7 +1620,11 @@ export function createWarmup(game, engine) {
         return;
       }
 
-      if (stage === 'idle' || stage === 'done' || stage === 'waiting-main' || stage === 'waiting-reveal' || stage === 'live-bake') return;
+      if (stage === 'done') {
+        pumpSiblingWarm();
+        return;
+      }
+      if (stage === 'idle' || stage === 'waiting-main' || stage === 'waiting-reveal' || stage === 'live-bake') return;
       if (waitFrames > 0) { waitFrames--; return; }
 
       if (stage === 'looks') {
