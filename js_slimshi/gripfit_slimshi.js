@@ -584,8 +584,40 @@ export function createFitter(ctx) {
     o.clear = o.clear.filter((q0) => !far(q0)).map(tabulate);
     const dirs = o.search || [];
     let shift = (o.shift0 || new THREE.Vector3()).clone();
+    let seat = null;
+    /* Palm-first placement (cold perp fits only, e.g. a thick tai butt / fly cork / sea foregrip).
+       The fingers are otherwise fitted around the initial guess and then frozen during the shift
+       search, so a handle that starts inside the palm / index base is trapped (any shift runs into
+       the curled fingers). Seat the palm + proximal phalanges (at their natural role curl) first. */
+    if (!o.warm && dirs.length === 2 && o.palmWant > 0 && o.hold.length) {
+      const lim = o.range || 0.02;
+      const ang = [0, 0, 0, 0];
+      const pre = (s) => {
+        OFF.copy(s);
+        let c = palmCost(o.hold, o.clear, o.palmWant, false);
+        for (let i = 0; i < 4; i++) {
+          const nat = NAT[o.roles[i] || 'wrap'] || NAT.wrap;
+          ang[0] = nat[0]; ang[1] = nat[1]; ang[2] = nat[2]; ang[3] = o.sp[i];
+          fkFinger(chains[i], ang, i);
+          c += penC(scan(S[FINGERS[i] + '/0'].coarse, o.hold, R1)) + VOL * R1.pen2;
+        }
+        return c;
+      };
+      let bC = pre(shift), bS = shift.clone();
+      const s2 = new THREE.Vector3();
+      // only when the first guess really sinks palm / knuckles into the handle (> ~0.5 mm): else free
+      if (bC > 1000) for (let i = -6; i <= 6; i++) for (let j = -6; j <= 6; j++) {
+        s2.copy(shift).addScaledVector(dirs[0], i * 0.003).addScaledVector(dirs[1], j * 0.003);
+        if (o.shift0 && s2.distanceTo(o.shift0) > lim) continue;
+        const c = pre(s2);
+        if (c < bC - 1e-6) { bC = c; bS.copy(s2); }
+      }
+      if (bS.distanceTo(shift) > 0.001) seat = bS;
+    }
     const T0 = performance.now();
     let best = o.warm ? { f: o.warm.f.map((x) => x.slice()), t: o.warm.t.slice() } : hand(shift, o, null, false);
+    // second start from the seated palm; keep whichever closes the hand with less cost
+    if (seat) { const b2 = hand(seat, o, null, false); if (b2.cost < best.cost) { best = b2; shift = seat; } }
     const T1 = performance.now();
     let nEval = 0;
     const fixedCostOf = (sh) => {

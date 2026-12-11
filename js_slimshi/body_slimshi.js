@@ -573,12 +573,26 @@ function makeArm(side, mats) {
          stay on the grip/knob while the wrist & elbow settle into a natural human arc. */
       decomposeWristForearm(shoulder, elbow, wrist, H.group.quaternion, side, body.right, bioOut);
       if (bioOut.clamped && H.group.quaternion.angleTo(bioOut.qHand) > 1e-4) {
+        // Rod grips: keep ONLY the roll of the correction about the rod axis (swing-twist, twist part).
+        // hold.at lies on that axis, so the blank stays exactly where the grip solver closed the fist;
+        // a full 3D pivot swung the rod ~20° through the knuckles/palm with no shift left to escape.
+        const rodHold = !!(hold.rod && hold.shapes && hold.shapes.length);
+        if (rodHold) {
+          qPreClamp.copy(H.group.quaternion).invert();
+          EQ.copy(bioOut.qHand).multiply(qPreClamp);           // world-space correction
+          const ax = S[8].copy(hold.rod).normalize();
+          const p = EQ.x * ax.x + EQ.y * ax.y + EQ.z * ax.z;
+          EQ.set(ax.x * p, ax.y * p, ax.z * p, EQ.w);
+          if (EQ.lengthSq() < 1e-10) EQ.identity(); else EQ.normalize();
+          bioOut.qHand.copy(EQ).multiply(H.group.quaternion);
+        }
         qPreClamp.copy(H.group.quaternion).invert();
         S[9].subVectors(hold.at, H.group.position).applyQuaternion(qPreClamp);
         H.group.quaternion.copy(bioOut.qHand);
         H.group.position.copy(hold.at).sub(S[9].applyQuaternion(bioOut.qHand));
         H.group.updateMatrixWorld(true);
-        if (hold.shapes && hold.shapes.length && H.loaded) {
+        // a pure roll about a bare blank changes nothing the fingers touch: keep the solved pose
+        if (hold.shapes && hold.shapes.length && H.loaded && !(rodHold && !(hold.clear && hold.clear.length))) {
           const clampPose = hold.pose || (hold.rod ? 'wrap' : 'grip');
           H.fit(clampPose, hold.shapes, {
             thumb: hold.thumbT || null, roles: hold.roles || null, clear: hold.clear || null,

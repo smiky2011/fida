@@ -272,109 +272,6 @@ function getNailCarrier() {
 }
 
 const HAND_SUBDIV_PASSES = 2;
-let nailShellMat = null, nailShellGeo = null;
-function getNailShellMaterial() {
-  if (nailShellMat) return nailShellMat;
-  nailShellMat = new THREE.MeshPhysicalMaterial({
-    map: fingernailTexture(),
-    color: 0xffffff,
-    roughness: 0.12,
-    metalness: 0.0,
-    clearcoat: 0.92,
-    clearcoatRoughness: 0.08,
-    transmission: 0.08,
-    thickness: 0.0012,
-    ior: 1.48,
-    sheen: 0.12,
-    sheenColor: new THREE.Color(0xf4ddda),
-    sheenRoughness: 0.22,
-    side: THREE.DoubleSide,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2
-  });
-  bindCustomTexture(nailShellMat, 'hand_fingernail_keratin_lunula', './assets_slimshi/custom_slimshi/hand_fingernail_keratin_lunula_slimshi.jpg', {
-    repeat: [1, 1],
-    srgb: true
-  });
-  return nailShellMat;
-}
-function getNailShellGeometry() {
-  if (nailShellGeo) return nailShellGeo;
-  const acrossSegs = 22, axialSegs = 16;
-  const ss = (a, b, x) => THREE.MathUtils.smoothstep(x, a, b);
-  const P = [], UV = [], I = [];
-  const pushSurf = (inner) => {
-    const base = P.length / 3;
-    for (let iz = 0; iz <= axialSegs; iz++) {
-      const v = iz / axialSegs;
-      const cuticle = 1.0 - ss(0.0, 0.22, v) * 0.18;
-      const tipTaper = 1.0 - ss(0.54, 1.0, v) * 0.26;
-      const halfW = cuticle * tipTaper;
-      const longArch = Math.sin(v * Math.PI) * 0.16 + ss(0.0, 0.22, v) * 0.10;
-      for (let ix = 0; ix <= acrossSegs; ix++) {
-        const u = ix / acrossSegs;
-        const x = u * 2 - 1;
-        const cArch = Math.sqrt(Math.max(0, 1 - x * x));
-        const lip = Math.pow(Math.max(0, 1 - Math.abs(x)), 1.35);
-        const xx = x * halfW;
-        const outerY = cArch * (0.64 + 0.22 * (1.0 - v)) + longArch + lip * ss(0.64, 1.0, v) * 0.08;
-        const yy = inner ? outerY - (0.34 + 0.06 * (1.0 - v)) : outerY;
-        const zz = inner ? (v * 0.985 + 0.012 * ss(0.0, 0.28, v)) : v;
-        P.push(xx, yy, zz);
-        UV.push(u, inner ? 1 - v : v);
-      }
-    }
-    for (let iz = 0; iz < axialSegs; iz++) {
-      for (let ix = 0; ix < acrossSegs; ix++) {
-        const a = base + iz * (acrossSegs + 1) + ix;
-        const b = a + 1;
-        const c = a + acrossSegs + 1;
-        const d = c + 1;
-        if (!inner) I.push(a, c, b, b, c, d);
-        else I.push(a, b, c, b, d, c);
-      }
-    }
-    return base;
-  };
-  const outerBase = pushSurf(false);
-  const innerBase = pushSurf(true);
-  const row = acrossSegs + 1;
-  const bridge = (a0, a1, b0, b1, flip = false) => {
-    if (!flip) I.push(a0, b0, a1, a1, b0, b1);
-    else I.push(a0, a1, b0, a1, b1, b0);
-  };
-  for (let iz = 0; iz < axialSegs; iz++) {
-    const oL0 = outerBase + iz * row;
-    const oL1 = outerBase + (iz + 1) * row;
-    const iL0 = innerBase + iz * row;
-    const iL1 = innerBase + (iz + 1) * row;
-    const oR0 = oL0 + acrossSegs;
-    const oR1 = oL1 + acrossSegs;
-    const iR0 = iL0 + acrossSegs;
-    const iR1 = iL1 + acrossSegs;
-    bridge(oL0, oL1, iL0, iL1, false);
-    bridge(oR0, iR0, oR1, iR1, false);
-  }
-  for (let ix = 0; ix < acrossSegs; ix++) {
-    const oC0 = outerBase + ix;
-    const oC1 = outerBase + ix + 1;
-    const iC0 = innerBase + ix;
-    const iC1 = innerBase + ix + 1;
-    const oT0 = outerBase + axialSegs * row + ix;
-    const oT1 = outerBase + axialSegs * row + ix + 1;
-    const iT0 = innerBase + axialSegs * row + ix;
-    const iT1 = innerBase + axialSegs * row + ix + 1;
-    bridge(oC0, iC0, oC1, iC1, true);
-    bridge(oT0, oT1, iT0, iT1, false);
-  }
-  nailShellGeo = new THREE.BufferGeometry();
-  nailShellGeo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
-  nailShellGeo.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2));
-  nailShellGeo.setIndex(I);
-  nailShellGeo.computeVertexNormals();
-  return nailShellGeo;
-}
 
 /* ---------- AAA Subsurface Human Hand + UPF50+ Half-Finger Angler Glove Shader ----------
    1. Volume-Preserving Dual Quaternion Skinning (DQS) + palmar crease compliance in vertex shader
@@ -388,15 +285,17 @@ function humanSkinMaterial(spec) {
   const m = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
     map: skinMicroTexture(),
-    roughness: 0.44,
+    // Shader below overrides roughness/clearcoat/sheen per fragment; these JS values only keep the
+    // USE_CLEARCOAT / USE_SHEEN paths compiled (must stay > 0 so the program variant is unchanged).
+    roughness: 0.58,
     metalness: 0.0,
     ior: 1.40,
-    sheen: 0.48,
+    sheen: 0.30,
     sheenColor: new THREE.Color(0xf29a7f),
-    sheenRoughness: 0.44,
-    clearcoat: 0.16,
-    clearcoatRoughness: 0.28,
-    envMapIntensity: 1.36
+    sheenRoughness: 0.55,
+    clearcoat: 0.04,
+    clearcoatRoughness: 0.42,
+    envMapIntensity: 0.80
   });
   bindCustomTexture(m, 'hand_skin_subsurface', './assets_slimshi/custom_slimshi/hand_skin_subsurface_slimshi.jpg', {
     repeat: [3.2, 3.2],
@@ -680,7 +579,10 @@ function humanSkinMaterial(spec) {
         gVent = (1.0 - smoothstep(0.11, 0.17, length(ventCell))) * inHollow * gSuede;
       }
 
-      // Continuous C2 bind-space micro/meso surface relief for analytical central-difference normals
+      // Continuous C2 bind-space micro/meso surface relief for analytical central-difference normals.
+      // gReliefFp = bind-space pixel footprint (set once per fragment) so octaves shorter than ~2-4 px fade out.
+      float gReliefFp = 0.0;
+      float reliefLod(float freq) { return 1.0 - smoothstep(0.25, 0.5, gReliefFp * freq); }
       float evalSurfaceRelief(vec3 p) {
         float palmSigned = dot(p - uPalmP, uPalmN);
         float palmSide = smoothstep(-0.004, 0.005, palmSigned);
@@ -690,7 +592,9 @@ function humanSkinMaterial(spec) {
         float uZ = dot(relP, uDistal);
 
         // Bare skin Langer micro-furrows, pores, dorsal extensor tendons & gentle palmar creases
-        float hSkin = (gn(p * 1550.0) - 0.5) * 0.000036 + (gn(p * 480.0) - 0.5) * 0.000052;
+        // Octaves sit at ~0.95 mm / ~2.4 mm periods so the 0.11 mm central difference below
+        // resolves them (old 1550 Hz octave was shorter than the 0.72 mm FD span and aliased away).
+        float hSkin = (gn(p * 1050.0) - 0.5) * 0.000030 * reliefLod(1050.0) + (gn(p * 420.0) - 0.5) * 0.000048 * reliefLod(420.0);
         if (dorsalSide > 0.25 && uZ > -0.052 && uZ < 0.025) {
           vec3 wristBack = uPalmP - uDistal * 0.055 - uPalmN * 0.012;
           float tend = 0.0;
@@ -733,14 +637,14 @@ function humanSkinMaterial(spec) {
 
         // UPF50+ stretch honeycomb weave on backhand + microfiber suede grain on palm
         float knitW = sin(uX * 2400.0 + sin(uZ * 1200.0) * 0.6) * sin(uZ * 2400.0) * 0.000042;
-        float suedeW = (gn(p * 1850.0) - 0.5) * 0.000060;
+        float suedeW = (gn(p * 1850.0) - 0.5) * 0.000060 * reliefLod(1850.0);
         float hGlove = mix(knitW, suedeW + 0.00020, gSuede)
           + gHem * 0.00018 + gRail * 0.00024 + gPiping * 0.00012
           - gStitch * 0.00009 - gVent * 0.00024;
         return mix(hSkin, hGlove, gAmt);
       }
 
-      float vNail = 0.0, vPalm = 0.0, vNailEdge = 0.0, vGloveMask = 0.0, vSuedeMask = 0.0, vHemMask = 0.0, vRailMask = 0.0, vPipeMask = 0.0, vFingerZone = 0.0, vTipZone = 0.0;`)
+      float vNail = 0.0, vPalm = 0.0, vKnuck = 0.0, vNailEdge = 0.0, vGloveMask = 0.0, vSuedeMask = 0.0, vHemMask = 0.0, vRailMask = 0.0, vPipeMask = 0.0, vFingerZone = 0.0, vTipZone = 0.0;`)
       .replace('#include <map_fragment>', `#include <map_fragment>
       {
         float palmSigned = dot(vBind - uPalmP, uPalmN);
@@ -893,6 +797,7 @@ function humanSkinMaterial(spec) {
 
         vNail = nailMask;
         vPalm = palmSide;
+        vKnuck = clamp(knuckErythema, 0.0, 1.0) * dorsalSide;
         vNailEdge = nailEdge;
         vGloveMask = gFinal;
         vSuedeMask = gSuede * gFinal;
@@ -903,14 +808,19 @@ function humanSkinMaterial(spec) {
       }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
       {
-        float skinRough = mix(0.47, 0.39, vPalm);
+        // Natural matte dermis: dorsum/knuckles slightly rougher than palm, finger pads a touch smoother,
+        // plus a low-frequency patchiness so the highlight breaks up instead of reading as wax.
+        float skinRough = mix(0.61, 0.55, vPalm) + vKnuck * 0.05 - vTipZone * vPalm * 0.03
+          + (gn(vBind * 140.0) - 0.5) * 0.05;
         float gloveRough = mix(0.54, 0.80, vSuedeMask) - vHemMask * 0.08 - vRailMask * 0.10 - vPipeMask * 0.06;
         roughnessFactor = mix(mix(skinRough, gloveRough, vGloveMask), 0.11, vNail);
       }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       {
         // Analytical central differences in bind space projected onto smooth Phong-interpolated normal
-        const float eps = 0.00036;
+        // eps (0.11 mm) <= 1/8 of the shortest skin octave (0.95 mm) so relief resolves instead of aliasing
+        gReliefFp = max(length(dFdx(vBind)), length(dFdy(vBind)));
+        const float eps = 0.00011;
         vec3 gradB = vec3(
           evalSurfaceRelief(vBind + vec3(eps, 0.0, 0.0)) - evalSurfaceRelief(vBind - vec3(eps, 0.0, 0.0)),
           evalSurfaceRelief(vBind + vec3(0.0, eps, 0.0)) - evalSurfaceRelief(vBind - vec3(0.0, eps, 0.0)),
@@ -935,14 +845,15 @@ function humanSkinMaterial(spec) {
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
       {
         // Dual-lobe sebum micro-specular on bare skin, thick keratin clearcoat on nails, matte technical sheen on glove
-        float sebumCoat = mix(0.16, 0.05 + vPipeMask * 0.14 + vRailMask * 0.05, vGloveMask);
-        float sebumRough = mix(0.24, 0.54 + vSuedeMask * 0.20 - vPipeMask * 0.12, vGloveMask);
+        // Bare skin: only a faint sebum film (a hair wetter on palm & pads), never a plastic lacquer
+        float sebumCoat = mix(0.025 + 0.02 * vPalm, 0.05 + vPipeMask * 0.14 + vRailMask * 0.05, vGloveMask);
+        float sebumRough = mix(0.40, 0.54 + vSuedeMask * 0.20 - vPipeMask * 0.12, vGloveMask);
         material.clearcoat = mix(sebumCoat, 0.82, vNail);
         material.clearcoatRoughness = mix(sebumRough, 0.07, vNail);
-        vec3 skinSheen = vec3(0.28, 0.12, 0.09);
+        vec3 skinSheen = vec3(0.13, 0.060, 0.045);
         vec3 gloveSheen = mix(vec3(0.18, 0.21, 0.22), vec3(0.24, 0.22, 0.18), clamp(vPipeMask + vSuedeMask * 0.35, 0.0, 1.0));
         material.sheenColor = mix(mix(skinSheen, gloveSheen, vGloveMask), vec3(0.03), vNail);
-        material.sheenRoughness = mix(mix(0.42, mix(0.46, 0.70, vSuedeMask), vGloveMask), 0.22, vNail);
+        material.sheenRoughness = mix(mix(0.56, mix(0.46, 0.70, vSuedeMask), vGloveMask), 0.22, vNail);
       }`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       {
@@ -951,7 +862,7 @@ function humanSkinMaterial(spec) {
         if (sssMask > 0.01) {
           vec3 viewDirV = normalize(vViewPosition);
           float curv = mix(0.40, 0.78, vFingerZone);
-          vec3 wRGB = curv * vec3(0.54, 0.21, 0.09);
+          vec3 wRGB = curv * vec3(0.44, 0.17, 0.07);
           #if ( NUM_DIR_LIGHTS > 0 )
             vec3 lambertSum = vec3(0.0);
             vec3 sssDelta = vec3(0.0);
@@ -962,15 +873,15 @@ function humanSkinMaterial(spec) {
               float lam = max(nl, 0.0);
               lambertSum += Lc * lam;
               vec3 wrapD = max(vec3(0.0), vec3(nl) + wRGB) / ((1.0 + wRGB) * (1.0 + wRGB));
-              vec3 termScatter = exp(-((nl + 0.06) * (nl + 0.06)) / 0.11) * curv * vec3(0.24, 0.052, 0.022);
+              vec3 termScatter = exp(-((nl + 0.06) * (nl + 0.06)) / 0.11) * curv * vec3(0.15, 0.034, 0.014);
               float backLit = pow(clamp(dot(-viewDirV, Ld), 0.0, 1.0), 3.0) * clamp(-nl + 0.35, 0.0, 1.0);
-              vec3 trans = backLit * (0.17 * vFingerZone + 0.14 * vTipZone) * vec3(0.88, 0.20, 0.09);
+              vec3 trans = backLit * (0.12 * vFingerZone + 0.10 * vTipZone) * vec3(0.88, 0.20, 0.09);
               sssDelta += Lc * (max(wrapD - vec3(lam), vec3(-0.08)) + termScatter + trans);
             }
             float shadowVis = clamp(length(reflectedLight.directDiffuse) / max(1e-4, length(lambertSum * diffuseColor.rgb * RECIPROCAL_PI)), 0.22, 1.0);
             reflectedLight.directDiffuse += (diffuseColor.rgb * RECIPROCAL_PI) * sssDelta * shadowVis * sssMask;
           #endif
-          reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.080, 0.022, 0.014) * sssMask;
+          reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.035, 0.010, 0.006) * sssMask;
         }
       }`);
   };
@@ -1051,8 +962,10 @@ export function smoothSkinWeights(geo, passes = 3, lambda = 0.44) {
   return geo;
 }
 
-/* ---------- Loop subdivision for skinned mesh ---------- */
-export function loopSubdivide(geo) {
+/* ---------- Loop subdivision for skinned mesh ----------
+   `smoothPasses` / `smoothLambda`: Laplacian skin-weight diffusion applied after this level
+   (defaults keep the old standalone behaviour; the hand pipeline passes lighter values). */
+export function loopSubdivide(geo, smoothPasses = 3, smoothLambda = 0.44) {
   const pos = geo.attributes.position, uvA = geo.attributes.uv, si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight;
   const index = geo.index.array;
   const nV = pos.count;
@@ -1137,12 +1050,21 @@ export function loopSubdivide(geo) {
   const acc = new Map(), k2 = (i) => `${Math.round(p2.getX(i) * 1e5)},${Math.round(p2.getY(i) * 1e5)},${Math.round(p2.getZ(i) * 1e5)}`;
   for (let i = 0; i < p2.count; i++) { const k = k2(i); const v = acc.get(k) || new THREE.Vector3(); v.x += n.getX(i); v.y += n.getY(i); v.z += n.getZ(i); acc.set(k, v); }
   for (let i = 0; i < p2.count; i++) { const v = acc.get(k2(i)).clone().normalize(); n.setXYZ(i, v.x, v.y, v.z); }
-  return smoothSkinWeights(g, 3, 0.44);
+  return smoothPasses > 0 ? smoothSkinWeights(g, smoothPasses, smoothLambda) : g;
 }
 
+/* Weight diffusion used to run 3 passes x lambda 0.44 after EVERY level (6 passes, the coarse level
+   reaching ~2x further in world space), smearing phalanx weights into rubbery sausage fingers.
+   Now: one light pass on the coarse level + two moderate passes on the final level (~half the
+   diffusion radius) so joints stay crisp, while Loop's linear weight interpolation plus the final
+   passes still avoid hard pinch kinks. */
+const HAND_WEIGHT_SMOOTH = { coarse: [1, 0.30], final: [2, 0.40] };
 function subdivideHandGeometry(geo, passes = HAND_SUBDIV_PASSES) {
   let out = geo;
-  for (let i = 0; i < passes; i++) out = loopSubdivide(out);
+  for (let i = 0; i < passes; i++) {
+    const [n, lam] = i === passes - 1 ? HAND_WEIGHT_SMOOTH.final : HAND_WEIGHT_SMOOTH.coarse;
+    out = loopSubdivide(out, n, lam);
+  }
   return out;
 }
 
@@ -1154,8 +1076,8 @@ export function sculptAnatomicalHand(geo, skinned, chains, palmarBind, dorsalBin
   const sIdx = geo.attributes.skinIndex, sWt = geo.attributes.skinWeight;
   const bl0 = skinned.skeleton.bones, binv0 = skinned.skeleton.boneInverses;
   const boneIndexOf = new Map(bl0.map((b, i) => [b.name, i]));
-  const nextOf = {};
-  for (const c of chains) for (let i = 0; i + 1 < c.length; i++) nextOf[c[i]] = c[i + 1];
+  const nextOf = {}, prevOf = {};
+  for (const c of chains) for (let i = 0; i + 1 < c.length; i++) { nextOf[c[i]] = c[i + 1]; prevOf[c[i + 1]] = c[i]; }
   const bwpt = bl0.map((b, i) => new THREE.Vector3().setFromMatrixPosition(binv0[i].clone().invert()));
   const bMap = Object.fromEntries(bl0.map((b, i) => [b.name, bwpt[i]]));
   const BINV = skinned.bindMatrix.clone().invert();
@@ -1193,8 +1115,13 @@ export function sculptAnatomicalHand(geo, skinned, chains, palmarBind, dorsalBin
     for (let c = 0; c < 4; c++) { const wt = sWt.getComponent(i, c); if (wt > best) { best = wt; k = sIdx.getComponent(i, c); } }
     v.fromBufferAttribute(P0, i).applyMatrix4(skinned.bindMatrix);
 
-    // 1. Phalanx contour: flatten dorsal bone plate, plump palmar pulp, widen joints and taper shaft/tip
-    const nm = bl0[k].name, nx = nextOf[nm];
+    // 1. Phalanx contour: flatten dorsal bone plate, plump palmar pulp, widen joints and taper shaft/tip.
+    // Fingertip-cap vertices (dominated by the `*-tip` bone) are sculpted as the distal phalanx's
+    // overshoot so the cap is shaped together with its ring instead of being left as a flat lid.
+    let nm = bl0[k].name, nx = nextOf[nm];
+    if (!nx && nm.endsWith('-tip') && prevOf[nm] && boneIndexOf.has(prevOf[nm])) {
+      nx = nm; nm = prevOf[nm]; k = boneIndexOf.get(nm);
+    }
     if (nx && nm.includes('phalanx')) {
       const j = boneIndexOf.get(nx);
       if (j >= 0) {
@@ -1202,11 +1129,14 @@ export function sculptAnatomicalHand(geo, skinned, chains, palmarBind, dorsalBin
         const segLen = u.length() || 1e-6;
         u.multiplyScalar(1 / segLen);
         off.subVectors(v, bwpt[k]);
-        const t = sat(off.dot(u) / segLen);
-        spine.copy(bwpt[k]).addScaledVector(u, t * segLen);
+        const axialD = off.dot(u);
+        const t = sat(axialD / segLen);
+        // Pure radial offset from the (unclamped) axis projection: vertices past either segment end
+        // keep their axial overshoot, so tips form rounded domes instead of being flattened onto a plane.
+        spine.copy(bwpt[k]).addScaledVector(u, axialD);
         w.subVectors(v, spine);
         const r = w.length();
-        if (r >= 0.0016 && r <= 0.045) {
+        if (r <= 0.045 && axialD > -0.012 && axialD < segLen + 0.012) {
           pal.copy(palmarBind).addScaledVector(u, -palmarBind.dot(u));
           if (pal.lengthSq() < 1e-8) pal.copy(dorsalBind).negate().addScaledVector(u, dorsalBind.dot(u));
           if (pal.lengthSq() < 1e-8) pal.set(0, 1, 0).addScaledVector(u, -u.y);
@@ -1221,14 +1151,17 @@ export function sculptAnatomicalHand(geo, skinned, chains, palmarBind, dorsalBin
           const pLat = w.dot(lat);
           const palmar = Math.max(0, pPal);
           const dorsal = Math.max(0, -pPal);
-          const maxR = Math.max(1e-6, r);
+          // Floor keeps the zone ratios stable near the axis (fingertip apex): they fade smoothly to 0
+          const maxR = Math.max(0.0035, r);
           const latAbs = Math.abs(pLat);
 
+          // The distal phalanx ends in the fingertip, not a joint: no end-of-segment knuckle bulge there
+          const endJoint = nm.includes('distal') ? 0.0 : 1.0;
           const hingeMM = 0.0092 / Math.max(segLen, 1e-6);
           const nearStart = Math.exp(-Math.pow((t - 0.10) / 0.15, 2));
-          const nearEnd = Math.exp(-Math.pow((t - 0.90) / 0.15, 2));
+          const nearEnd = Math.exp(-Math.pow((t - 0.90) / 0.15, 2)) * endJoint;
           const hingeStart = Math.exp(-Math.pow((t - 0.08) / Math.max(0.065, hingeMM), 2));
-          const hingeEnd = Math.exp(-Math.pow((t - 0.92) / Math.max(0.065, hingeMM), 2));
+          const hingeEnd = Math.exp(-Math.pow((t - 0.92) / Math.max(0.065, hingeMM), 2)) * endJoint;
           const jointBulge = nearStart + nearEnd + 0.75 * (hingeStart + hingeEnd);
           const shaftWaist = Math.exp(-Math.pow((t - 0.50) / 0.26, 2));
           const tipBlend = nm.includes('distal') ? sCurve(0.54, 0.98, t) : 0.0;
@@ -1403,8 +1336,10 @@ function hand(side, mats) {
       [-0.064, 0.0256, 0.0190, 0.010],
       [-0.058, 0.0238, 0.0174, 0.009]
     ];
-    const m = new THREE.Mesh(ribbedCuff(prof, { wales: 24, depth: 0.00022 }), mats.band);
-    m.castShadow = true; m.receiveShadow = true;
+    // Open ribbed sleeve-liner (no end fans): its closed discs used to collide with the Velcro seal and
+    // the wrist skin. It sits inside the jacket sleeve, so casting shadows only cost a draw call.
+    const m = new THREE.Mesh(ribbedCuff(prof, { wales: 24, depth: 0.00022, capStart: false, capEnd: false }), mats.band);
+    m.castShadow = false; m.receiveShadow = true;
     cuffG.add(m);
     g.add(cuffG);
   }
@@ -1533,74 +1468,8 @@ function hand(side, mats) {
     stand.forEach((o) => { if (o !== null) o.visible = false; });
     g.add(holder);
 
-    // Independent high-density nail shells rigidly bound to each distal phalanx for crisp macro close-ups.
-    {
-      const qW = new THREE.Quaternion(), qInv = new THREE.Quaternion(), qLocal = new THREE.Quaternion();
-      const mW = new THREE.Matrix4();
-      const xW = new THREE.Vector3(), yW = new THREE.Vector3(), zW = new THREE.Vector3();
-      const baseW = new THREE.Vector3(), rootW = new THREE.Vector3(), tipW = new THREE.Vector3();
-      const addNailShell = (distalName, tipName, yHint, scale = {}) => {
-        const distalBone = bones[distalName];
-        if (!distalBone || !bones[tipName]) return;
-        rootW.copy(wp(distalName));
-        tipW.copy(wp(tipName));
-        zW.subVectors(tipW, rootW);
-        const segLen = zW.length();
-        if (segLen < 1e-5) return;
-        zW.multiplyScalar(1 / segLen);
-        yW.copy(yHint).addScaledVector(zW, -yHint.dot(zW));
-        if (yW.lengthSq() < 1e-8) yW.set(0, 1, 0).addScaledVector(zW, -zW.y);
-        yW.normalize();
-        xW.crossVectors(yW, zW).normalize();
-        yW.crossVectors(zW, xW).normalize();
-
-        const nail = new THREE.Mesh(getNailShellGeometry(), getNailShellMaterial());
-        nail.castShadow = true;
-        nail.receiveShadow = true;
-        nail.frustumCulled = false;
-        const rootLift = scale.rootLift != null ? scale.rootLift : 0.0013;
-        const rootShift = scale.rootShift != null ? scale.rootShift : 0.20;
-        baseW.copy(rootW).addScaledVector(zW, segLen * rootShift).addScaledVector(yW, rootLift);
-        mW.makeBasis(xW, yW, zW);
-        qW.setFromRotationMatrix(mW);
-        distalBone.updateWorldMatrix(true, false);
-        qInv.copy(distalBone.getWorldQuaternion(new THREE.Quaternion())).invert();
-        qLocal.copy(qInv).multiply(qW);
-        nail.position.copy(distalBone.worldToLocal(baseW.clone()));
-        nail.quaternion.copy(qLocal);
-        nail.scale.set(
-          segLen * (scale.width != null ? scale.width : 0.78),
-          scale.thickness != null ? scale.thickness : 0.00155,
-          segLen * (scale.length != null ? scale.length : 0.80)
-        );
-        distalBone.add(nail);
-      };
-      for (const f of FINGERS) {
-        const a = wp(f + '-phalanx-distal'), b = wp(f + '-tip');
-        const fDir = b.clone().sub(a).normalize();
-        const fDor = dorsal.clone().addScaledVector(fDir, -dorsal.dot(fDir)).normalize();
-        addNailShell(f + '-phalanx-distal', f + '-tip', fDor, {
-          width: f.includes('pinky') ? 0.70 : f.includes('ring') ? 0.74 : 0.79,
-          thickness: f.includes('pinky') ? 0.00140 : 0.00155,
-          length: f.includes('pinky') ? 0.76 : 0.81,
-          rootLift: f.includes('pinky') ? 0.00110 : 0.00128,
-          rootShift: 0.19
-        });
-      }
-      {
-        const ta = wp('thumb-phalanx-distal'), tb = wp('thumb-tip');
-        const tDir = tb.clone().sub(ta).normalize();
-        const tOut = wp('thumb-phalanx-proximal').sub(wp('index-finger-phalanx-proximal')).normalize().addScaledVector(dorsal, 0.65);
-        tOut.addScaledVector(tDir, -tOut.dot(tDir)).normalize();
-        addNailShell('thumb-phalanx-distal', 'thumb-tip', tOut, {
-          width: 0.92,
-          thickness: 0.00195,
-          length: 0.74,
-          rootLift: 0.00155,
-          rootShift: 0.16
-        });
-      }
-    }
+    // Fingernails are drawn procedurally inside the DQS-skinned skin shader (uNailA/uNailB/uNailN),
+    // so they bend exactly with the distal phalanx: no rigid shells, seams or extra shadow draws.
 
     // Measure exact anatomical radiocarpal wrist joint in hand group frame
     {

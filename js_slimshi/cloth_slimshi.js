@@ -170,8 +170,13 @@ const GLSL_NOISE = `
   float clh(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
   float cln(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(clh(i), clh(i + vec2(1, 0)), f.x), mix(clh(i + vec2(0, 1)), clh(i + vec2(1, 1)), f.x), f.y); }`;
+/* Shared lens near-fade band for the jacket sleeve, Velcro collar, strap & gasket (one pair -> one
+   program each). Was 0.10..0.17 m, which ordered-dithered holes into the wrist edge whenever a hand
+   was raised toward the face; the game camera's near plane is 0.03 m, so 0.06..0.11 m still dissolves
+   cloth before it can fill the screen. */
+export const SLEEVE_FADE_NEAR = 0.06, SLEEVE_FADE_FAR = 0.11;
 export function clothMaterial({ color = 0x3b4844, sheenColor = 0x8ea09a, roughness = 0.74, sheen = 0.38, kind = 'jacket', marks = true,
-  near = 0.1, far = 0.17, thread = 0x7c867e, patch = 0x26302d, patchRough = 0.64, side = THREE.DoubleSide, normalScale = 0.68 } = {}) {
+  near = SLEEVE_FADE_NEAR, far = SLEEVE_FADE_FAR, thread = 0x7c867e, patch = 0x26302d, patchRough = 0.64, side = THREE.DoubleSide, normalScale = 0.68 } = {}) {
   const isTech = kind !== 'trouser';
   const baseColor = new THREE.Color(color);
   const customTint = baseColor.clone().lerp(new THREE.Color(0xffffff), 0.80);
@@ -207,7 +212,8 @@ export function clothMaterial({ color = 0x3b4844, sheenColor = 0x8ea09a, roughne
       varying vec2 vClothUv; uniform vec3 uThread, uPatch; float cPatch = 0.0;${marks ? ' varying vec2 vMark;' : ''}
       ${GLSL_NOISE}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
-      if (!gl_FrontFacing) { diffuseColor.rgb *= 0.16; }
+      // Inner lining: shaded but not a pitch-black void (0.16 read as a black cut-out at the cuff mouth)
+      if (!gl_FrontFacing) { diffuseColor.rgb *= 0.42; }
       else {
         vec2 mm = vClothUv * 0.12;
         float mot = cln(mm * 14.0) * 0.6 + cln(mm * 46.0 + 7.0) * 0.4;
@@ -245,7 +251,10 @@ export function clothTube(mat, o = {}) {
     corner = 0.095, joint = 0.010, jointLen = 0.03, jointSpan = 0.075,
     stack = 0.0045, stackLen = 0.022, stackSpan = 0.09, bag = 0.008, twist = 0.0025,
     hem = [1.07, 1.0], lip = 0.033, endBack = 0.045, endLeg = 0.05,
-    seamJ = 3, patch = null, stretch = 0.004, up0 = null
+    seamJ = 3, patch = null, stretch = 0.004, up0 = null,
+    // Distal end fan. Wrist sleeves (the only callers passing `flat`) stay OPEN: the old cone closed the
+    // cuff mouth right where the wrist passes through, slicing a jagged black disk into the skin.
+    endCap = o.flat == null
   } = o;
   const RINGS = rings, SEG = seg, NR = RINGS + 1, ROLL = 3, rows = NR + ROLL;
   const capC = rows * (SEG + 1), topC = capC + 1, count = capC + 2;
@@ -256,7 +265,7 @@ export function clothTube(mat, o = {}) {
     const a = i * (SEG + 1) + j, b = a + SEG + 1;
     idx.push(a, a + 1, b, b, a + 1, b + 1);
   }
-  for (let j = 0; j < SEG; j++) idx.push((rows - 1) * (SEG + 1) + j, capC, (rows - 1) * (SEG + 1) + j + 1);
+  if (endCap) for (let j = 0; j < SEG; j++) idx.push((rows - 1) * (SEG + 1) + j, capC, (rows - 1) * (SEG + 1) + j + 1);
   for (let j = 0; j < SEG; j++) idx.push(j, j + 1, topC);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
@@ -452,10 +461,10 @@ export function makeVelcroCuff(side = 1, shellMat = null) {
   if (!cuffTpuMat) {
     cuffTpuMat = nearFade(new THREE.MeshPhysicalMaterial({
       color: 0x202625, roughness: 0.62, metalness: 0.04, clearcoat: 0.15, clearcoatRoughness: 0.55
-    }), null, 0.1, 0.17, 'cufftpu');
+    }), null, SLEEVE_FADE_NEAR, SLEEVE_FADE_FAR, 'cufftpu');
     cuffGasketMat = nearFade(new THREE.MeshPhysicalMaterial({
       color: 0x181c1d, roughness: 0.85, sheen: 0.35, sheenColor: new THREE.Color(0x3a4244)
-    }), null, 0.1, 0.17, 'cuffgasket');
+    }), null, SLEEVE_FADE_NEAR, SLEEVE_FADE_FAR, 'cuffgasket');
   }
   const grp = new THREE.Group();
   const bandMat = shellMat || cuffTpuMat;
@@ -537,14 +546,16 @@ export function makeVelcroCuff(side = 1, shellMat = null) {
   strap.castShadow = true;
   grp.add(strap);
 
-  // Inner dark neoprene storm seal recessed inside the cuff mouth, tapering seamlessly onto glove/wrist
+  // Inner dark neoprene storm seal recessed inside the cuff mouth, tapering seamlessly onto glove/wrist.
+  // Open at the hand end (the wrist passes through it); only the proximal end, deep inside the sleeve,
+  // is closed - this is the single light-tight closure of the sleeve.
   const gGeo = ribbedCuff([
     [-0.030, 0.0332, 0.0258, 0.002],
     [-0.012, 0.0312, 0.0242, 0.0022],
     [0.005, 0.0282, 0.0212, 0.0032],
     [0.015, 0.0250, 0.0184, 0.0042],
     [0.021, 0.0238, 0.0174, 0.0046]
-  ], { wales: 28, depth: 0.00022, sub: 2 });
+  ], { wales: 28, depth: 0.00022, sub: 2, capStart: true, capEnd: false });
   const seal = new THREE.Mesh(gGeo, cuffGasketMat);
   grp.add(seal);
 
@@ -596,8 +607,9 @@ export function knitMaterial(color = 0x232829, { near = 0, far = 0 } = {}) {
   if (far > 0) nearFade(m, null, near, far);
   return m;
 }
-/* A ribbed tube on an elliptical section: profile [[z, sx, sy, cy], ...] */
-export function ribbedCuff(profile, { wales = 22, depth = 0.0005, row = 0.0026, sub = 3 } = {}) {
+/* A ribbed tube on an elliptical section: profile [[z, sx, sy, cy], ...]
+   capStart / capEnd: close the first / last ring with a centre fan (pass false where a limb passes through). */
+export function ribbedCuff(profile, { wales = 22, depth = 0.0005, row = 0.0026, sub = 3, capStart = true, capEnd = true } = {}) {
   const pr = [];
   for (let i = 0; i < profile.length - 1; i++) for (let k = 0; k < sub; k++) {
     const a = profile[i], b = profile[i + 1], t = k / sub;
@@ -620,9 +632,15 @@ export function ribbedCuff(profile, { wales = 22, depth = 0.0005, row = 0.0026, 
     const a = i * (M + 1) + j, b = a + M + 1;
     idx.push(a, a + 1, b, b, a + 1, b + 1);
   }
-  const c0 = pos.length / 3; pos.push(0, pr[0][3], pr[0][0] - 0.004); uv.push(0, 0);
-  const c1 = pos.length / 3; pos.push(0, pr[NRg - 1][3], pr[NRg - 1][0] + 0.003); uv.push(0, 0);
-  for (let j = 0; j < M; j++) { idx.push(j, c0, j + 1); const r = (NRg - 1) * (M + 1); idx.push(r + j, r + j + 1, c1); }
+  if (capStart) {
+    const c0 = pos.length / 3; pos.push(0, pr[0][3], pr[0][0] - 0.004); uv.push(0, 0);
+    for (let j = 0; j < M; j++) idx.push(j, c0, j + 1);
+  }
+  if (capEnd) {
+    const c1 = pos.length / 3; pos.push(0, pr[NRg - 1][3], pr[NRg - 1][0] + 0.003); uv.push(0, 0);
+    const r = (NRg - 1) * (M + 1);
+    for (let j = 0; j < M; j++) idx.push(r + j, r + j + 1, c1);
+  }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
